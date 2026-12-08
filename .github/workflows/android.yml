@@ -1,10 +1,9 @@
 
-name: PocketCompanion Android Build
+
+name: PocketCompanion Android Release Build
 
 on:
   push:
-    branches: ["main"]
-  pull_request:
     branches: ["main"]
   workflow_dispatch:
 
@@ -40,13 +39,32 @@ jobs:
       - name: Prepare Gradle
         run: chmod +x gradlew
 
-      - name: Build APK
-        run: ./gradlew --no-daemon :app:assembleDebug
+      - name: Prepare release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > release.jks
+          {
+            printf 'storeFile=release.jks\n'
+            printf 'storePassword=%s\n' "$STORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$KEY_PASSWORD"
+          } > keystore.properties
 
-      - name: Upload APK
+      - name: Build signed Release APK
+        run: ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: PocketCompanion-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: PocketCompanion-Release-APK
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-          
+
+      - name: Clean signing files
+        if: always()
+        run: rm -f release.jks keystore.properties

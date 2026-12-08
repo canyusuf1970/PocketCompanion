@@ -1,6 +1,4 @@
 
-
-
 name: PocketCompanion Android Build
 
 on:
@@ -29,7 +27,7 @@ jobs:
           cache: gradle
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Install required Android tools
         run: |
@@ -51,3 +49,4 @@ jobs:
           name: PocketCompanion-APK
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          

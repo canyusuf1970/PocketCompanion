@@ -113,7 +113,7 @@ class SettingsSheet(
     private fun credits() = TextView(context).apply {
         text = "PocketCompanion ${BuildConfig.VERSION_NAME} · open source\n" +
             "Powered by Duix.com · llama.cpp · sherpa-onnx\n" +
-            "Gemma 4 · Kokoro · NVIDIA Nemotron Speech\n" +
+            "Gemma 4 · Supertonic 3 · Sherpa-ONNX\n" +
             "github.com/SolvAI/PocketCompanion"
         textSize = 12f
         gravity = Gravity.CENTER

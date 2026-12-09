@@ -26,7 +26,7 @@ class SpeechQueue(
     private val voiceReady = CountDownLatch(1)
     private val active = AtomicInteger(0)
 
-    @Volatile private var voice: KokoroVoice? = null
+    @Volatile private var voice: SpeechVoice? = null
     @Volatile private var generation = 0
     @Volatile private var running = true
     private var speaking = false
@@ -40,8 +40,8 @@ class SpeechQueue(
     /** True when nothing is queued, being synthesized or being played. */
     val isIdle: Boolean get() = active.get() == 0
 
-    fun attachVoice(kokoro: KokoroVoice) {
-        voice = kokoro
+    fun attachVoice(speechVoice: SpeechVoice) {
+        voice = speechVoice
         voiceReady.countDown()
     }
 
@@ -98,6 +98,13 @@ class SpeechQueue(
         running = false
         interrupt()
         worker.interrupt()
+        if (Thread.currentThread() != worker) {
+            try {
+                worker.join()
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
     }
 
     private fun enqueue(text: String) {
@@ -123,7 +130,7 @@ class SpeechQueue(
                     finishOne()
                     continue
                 }
-                val seconds = pcm.size / 2.0 / KokoroVoice.AVATAR_RATE
+                val seconds = pcm.size / 2.0 / SpeechVoice.AVATAR_RATE
                 val tookMs = System.currentTimeMillis() - startedAt
                 Diag.log("tts: ${sentence.text.length} chars, %.2f s audio in $tookMs ms, RTF %.2f".format(seconds, tookMs / 1000.0 / seconds))
 
@@ -136,7 +143,7 @@ class SpeechQueue(
                 }
                 val samples = ShortArray(pcm.size / 2)
                 ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples)
-                val words = SubtitleTiming.estimateWords(sentence.text, samples, KokoroVoice.AVATAR_RATE)
+                val words = SubtitleTiming.estimateWords(sentence.text, samples, SpeechVoice.AVATAR_RATE)
                 onSentence(SubtitleTiming.buildChunks(words, 0.0, sentence.text, seconds))
 
                 Diag.speechStarted()

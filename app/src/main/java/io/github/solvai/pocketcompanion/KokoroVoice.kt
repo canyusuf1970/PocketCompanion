@@ -15,7 +15,7 @@ class KokoroVoice(
     @Volatile var speakerId: Int,
     modelFile: String = MODEL,
     provider: String = "cpu",
-) {
+) : SpeechVoice {
 
     private val tts = OfflineTts(
         config = OfflineTtsConfig(
@@ -33,9 +33,11 @@ class KokoroVoice(
         ),
     )
 
-    fun release() = tts.release()
+    override fun release() = tts.release()
 
-    fun synthesize(text: String, speaker: Int = speakerId): ByteArray? {
+    override fun synthesize(text: String): ByteArray? = synthesize(text, speakerId)
+
+    fun synthesize(text: String, speaker: Int): ByteArray? {
         val spoken = TextCleaner.forSpeech(text)
         if (spoken.isBlank()) return null
         val audio = tts.generate(spoken, speaker, 1.0f)

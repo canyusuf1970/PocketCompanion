@@ -11,3 +11,10 @@ captures/
 keystore.properties
 *.jks
 *.keystore
+
+# Local models and temporary development files
+models/
+apk-download/
+backup-before-supertonic/
+sherpa-classes.jar
+build-hata.txt

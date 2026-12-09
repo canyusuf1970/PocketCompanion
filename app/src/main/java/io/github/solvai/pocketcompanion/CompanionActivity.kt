@@ -62,7 +62,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private lateinit var avatar: AvatarOption
     private lateinit var voiceChoice: VoiceOption
     private var promptTemplate = Persona.DEFAULT
-    private var kokoro: KokoroVoice? = null
+    private var supertonic: SupertonicVoice? = null
     private var switching = false
 
     private val ui = Handler(Looper.getMainLooper())
@@ -113,10 +113,13 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         ui.removeCallbacksAndMessages(null)
         mic?.stop()
         asr?.release()
-        speech.shutdown()
         client?.shutdown()
         server?.stop()
-        duix?.release()
+        Thread {
+            speech.shutdown()
+            supertonic?.release()
+            runOnUiThread { duix?.release() }
+        }.start()
     }
 
     /** Debug builds only, driven over adb, e.g. `am start -n io.github.solvai.pocketcompanion/.CompanionActivity --es say "hello"`. */
@@ -141,7 +144,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             DemoAudio.dir = if (intent.getBooleanExtra("recordAudio", false)) File(getExternalFilesDir(null), "demo") else null
         }
         val userVoice = intent.getIntExtra("userVoice", -1)
-        intent.getStringExtra("speakAsUser")?.let { text -> Thread { sendSynthesizedVoice(text, userVoice) }.start() }
+        intent.getStringExtra("speakAsUser")?.let { text -> Thread { sendSynthesizedVoice(text) }.start() }
         intent.getStringExtra("ttsBench")?.let { threads -> Thread { benchmarkVoice(threads) }.start() }
     }
 
@@ -208,9 +211,9 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             val modelDir = File(getExternalFilesDir(null), "llm")
             val model = File(modelDir, MODEL_FILE)
             val projector = File(modelDir, PROJECTOR_FILE)
-            val kokoroDir = File(getExternalFilesDir(null), "tts/$KOKORO_NAME")
+            val supertonicDir = File(getExternalFilesDir(null), "tts/$SUPERTONIC_NAME")
             val asrDir = File(getExternalFilesDir(null), "asr/$ASR_NAME")
-            val missing = listOf(model, projector) + KokoroVoice.FILES.map { File(kokoroDir, it) } +
+            val missing = listOf(model, projector) + SUPERTONIC_FILES.map { File(supertonicDir, it) } +
                 StreamingAsr.FILES.map { File(asrDir, it) }
             if (missing.any { !it.exists() }) awaitDownloadConsent()
 
@@ -219,7 +222,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             modelDir.listFiles()?.filter { it.name.endsWith(".gguf") && it.name != MODEL_FILE && it.name != PROJECTOR_FILE }
                 ?.forEach { if (it.delete()) Diag.log("removed old model ${it.name}") }
 
-            KokoroVoice.FILES.forEach { download("Downloading her voice", "$KOKORO_REPO/$it", File(kokoroDir, it)) }
+            SUPERTONIC_FILES.forEach { download("Downloading her voice", "$SUPERTONIC_REPO/$it", File(supertonicDir, it)) }
             StreamingAsr.FILES.forEach { download("Downloading her ears", "$ASR_REPO/$it", File(asrDir, it)) }
 
             // The language model loads in its own process, alongside everything below.
@@ -230,7 +233,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             initAvatar(avatar)
 
             showSetup("Finding her voice", -1)
-            kokoro = KokoroVoice(kokoroDir, TTS_THREADS, voiceChoice.speakerId).also { speech.attachVoice(it) }
+            supertonic = SupertonicVoice(supertonicDir, TTS_THREADS).also { it.speakerId = voiceChoice.speakerId; speech.attachVoice(it) }
 
             showSetup("Opening her ears", -1)
             val asrStart = System.currentTimeMillis()
@@ -295,7 +298,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     override fun onVoicePicked(option: VoiceOption) {
         voiceChoice = option
         prefs.edit().putString(PREF_VOICE, option.id).apply()
-        kokoro?.speakerId = option.speakerId
+        supertonic?.speakerId = option.speakerId
         settings.selectVoice(option)
         interruptIfSpeaking()
         speech.speakNow(VOICE_SAMPLE)
@@ -601,14 +604,14 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         }
     }
 
-    /** Debug builds only: speaks [text] with Kokoro and feeds it to speech recognition at talking pace. */
-    private fun sendSynthesizedVoice(text: String, userVoice: Int) {
+    /** Debug builds only: speaks [text] with Supertonic and feeds it to speech recognition at talking pace. */
+    private fun sendSynthesizedVoice(text: String) {
         val recognizer = asr ?: return
-        val voice = kokoro ?: return
-        val pcm = (if (userVoice >= 0) voice.synthesize(text, userVoice) else voice.synthesize(text)) ?: return
+        val voice = supertonic ?: return
+        val pcm = voice.synthesize(text) ?: return
         DemoAudio.userSpoke(System.currentTimeMillis(), pcm)
         val shorts = ShortArray(pcm.size / 2).also { ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it) }
-        val step = KokoroVoice.AVATAR_RATE / 10
+        val step = SpeechVoice.AVATAR_RATE / 10
         runOnUiThread { beginListening() }
         recognizer.start(this)
         for (from in shorts.indices step step) {
@@ -770,6 +773,9 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
         const val KOKORO_NAME = "kokoro-multi-lang-v1_0"
         const val KOKORO_REPO = "https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_0/resolve/main"
+        const val SUPERTONIC_NAME = "supertonic-3-tts-int8-2026-05-11"
+        const val SUPERTONIC_REPO = "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main"
+        val SUPERTONIC_FILES = listOf("duration_predictor.int8.onnx", "text_encoder.int8.onnx", "vector_estimator.int8.onnx", "vocoder.int8.onnx", "tts.json", "unicode_indexer.bin", "voice.bin")
 
         // Nemotron Speech Streaming 0.6B, 560 ms chunks, English, from sherpa-onnx's "asr-models" release
         // (sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25.tar.bz2). That release only

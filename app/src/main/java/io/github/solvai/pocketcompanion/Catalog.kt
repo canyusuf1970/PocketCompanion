@@ -3,7 +3,7 @@ package io.github.solvai.pocketcompanion
 /** A free stock avatar published by duix.com. Previews are in assets/avatars. */
 data class AvatarOption(val id: String, val name: String, val url: String, val sizeMb: Int)
 
-/** A Kokoro v1.0 voice. They all read the English lexicon, so these give an accent, not another language. */
+/** A Supertonic voice style for Turkish speech. */
 data class VoiceOption(val id: String, val name: String, val language: String, val speakerId: Int)
 
 object Catalog {
@@ -22,20 +22,16 @@ object Catalog {
     )
 
     val voices = listOf(
-        VoiceOption("jf_alpha", "Alpha", "Japanese", 37),
-        VoiceOption("jf_gongitsune", "Gongitsune", "Japanese", 38),
-        VoiceOption("jf_nezumi", "Nezumi", "Japanese", 39),
-        VoiceOption("jf_tebukuro", "Tebukuro", "Japanese", 40),
-        VoiceOption("zf_xiaobei", "Xiaobei", "Mandarin", 45),
-        VoiceOption("zf_xiaoni", "Xiaoni", "Mandarin", 46),
-        VoiceOption("zf_xiaoxiao", "Xiaoxiao", "Mandarin", 47),
-        VoiceOption("zf_xiaoyi", "Xiaoyi", "Mandarin", 48),
-        VoiceOption("af_heart", "Heart", "American", 3),
-        VoiceOption("af_bella", "Bella", "American", 2),
-        VoiceOption("af_nicole", "Nicole", "American", 6),
-        VoiceOption("af_sky", "Sky", "American", 10),
-        VoiceOption("bf_emma", "Emma", "British", 21),
-        VoiceOption("bf_isabella", "Isabella", "British", 22),
+        VoiceOption("f1", "Kadın 1", "Türkçe · Kadın", 0),
+        VoiceOption("f2", "Kadın 2", "Türkçe · Kadın", 1),
+        VoiceOption("f3", "Kadın 3", "Türkçe · Kadın", 2),
+        VoiceOption("f4", "Kadın 4", "Türkçe · Kadın", 3),
+        VoiceOption("f5", "Kadın 5", "Türkçe · Kadın", 4),
+        VoiceOption("m1", "Erkek 1", "Türkçe · Erkek", 5),
+        VoiceOption("m2", "Erkek 2", "Türkçe · Erkek", 6),
+        VoiceOption("m3", "Erkek 3", "Türkçe · Erkek", 7),
+        VoiceOption("m4", "Erkek 4", "Türkçe · Erkek", 8),
+        VoiceOption("m5", "Erkek 5", "Türkçe · Erkek", 9),
     )
 
     fun avatar(id: String?): AvatarOption = avatars.firstOrNull { it.id == id } ?: avatars.first()

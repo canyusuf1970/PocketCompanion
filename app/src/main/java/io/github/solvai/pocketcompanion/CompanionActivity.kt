@@ -201,9 +201,11 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             } catch (e: Exception) {
                 android.util.Log.e("PocketCompanion", "Mask export failed", e)
                 runOnUiThread {
-                    Toast.makeText(
-                        this, "Maske aktarılamadı: ${e.message}", Toast.LENGTH_LONG
-                    ).show()
+                    androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle("Maske aktarılamadı")
+                        .setMessage("${e.javaClass.simpleName}: ${e.message ?: "Ayrıntı yok"}")
+                        .setPositiveButton("Tamam", null)
+                        .show()
                 }
             }
 

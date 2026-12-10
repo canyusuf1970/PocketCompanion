@@ -32,6 +32,7 @@ class SettingsSheet(
         fun onVoicePicked(option: VoiceOption)
         fun isDownloaded(option: AvatarOption): Boolean
         fun onPromptSaved(template: String)
+        fun onModelDiagnostics()
     }
 
     private class Card(val root: FrameLayout, val size: TextView)
@@ -107,6 +108,25 @@ class SettingsSheet(
         content.addView(sectionLabel("Her instructions"))
         content.addView(promptEditor())
         content.addView(credits())
+        content.addView(diagnosticButton())
+    }
+
+    private fun diagnosticButton() = TextView(context).apply {
+        text = "Model dosyalarını kontrol et"
+        textSize = 14f
+        gravity = Gravity.CENTER
+        background = drawable(R.drawable.bg_chip)
+        setTextColor(ContextCompat.getColor(context, R.color.paper))
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        isClickable = true
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = dp(12)
+            bottomMargin = dp(16)
+        }
+        setOnClickListener { listener.onModelDiagnostics() }
     }
 
     /** duix.com's license asks for a visible "Powered by Duix.com"; the other parts get credit too. */

@@ -365,6 +365,10 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     /** New instructions take effect on a fresh conversation, so old replies don't pull her back. */
+    override fun onModelDiagnostics() {
+        exportAvatarMask()
+    }
+
     override fun onPromptSaved(template: String) {
         promptTemplate = Persona.normalize(template)
         prefs.edit().apply {

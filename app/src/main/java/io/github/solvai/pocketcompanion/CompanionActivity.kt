@@ -128,6 +128,14 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (intent?.getBooleanExtra("exportMask", false) == true) {
+            Toast.makeText(
+                this,
+                if (debuggable) "Maske komutu alındı; dosya aranıyor."
+                else "Maske komutu alındı ama bu APK debug değil.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
         if (!debuggable || intent == null) return
         if (intent.getBooleanExtra("exportMask", false)) exportAvatarMask()
         if (intent.getBooleanExtra("openSettings", false)) settings.show(avatar, voiceChoice, promptTemplate)

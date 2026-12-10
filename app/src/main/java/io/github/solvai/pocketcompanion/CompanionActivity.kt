@@ -161,61 +161,46 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
     private fun exportAvatarMask() {
         Thread {
-            var uri: android.net.Uri? = null
             try {
                 val duixDir = getExternalFilesDir("duix")
                     ?: throw IOException("Duix klasörü bulunamadı")
 
                 val modelName = avatar.url.substringAfterLast('/').removeSuffix(".zip")
-                val source = listOf(
-                    File(duixDir, "model/$modelName/wb"),
-                    File(duixDir, "model/gj_dh_res/wb")
-                ).firstOrNull { it.isFile && it.length() > 0L }
-                    ?: throw IOException("Deşifre edilmiş maske bulunamadı. Model: $modelName")
+                val modelRoot = File(duixDir, "model")
+                val names = setOf("wb", "wb.tmp", "weight_168u.b", "weight_168u.bin")
 
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, "weight_168u.bin")
-                    put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
-                    put(
-                        MediaStore.MediaColumns.RELATIVE_PATH,
-                        "${Environment.DIRECTORY_DOWNLOADS}/PocketCompanion"
-                    )
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                val report = StringBuilder()
+                report.append("Model: $modelName\n")
+                report.append("Duix: ${duixDir.absolutePath}\n")
+                report.append("Model klasörü mevcut: ${modelRoot.exists()}\n\n")
+
+                if (modelRoot.isDirectory) {
+                    modelRoot.walkTopDown()
+                        .filter { it.isFile && it.name in names }
+                        .take(100)
+                        .forEach {
+                            report.append("${it.absolutePath}\n")
+                            report.append("Boyut: ${it.length()} bayt\n\n")
+                        }
                 }
 
-                uri = contentResolver.insert(
-                    MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
-                ) ?: throw IOException("İndirilenler klasöründe kayıt oluşturulamadı")
-
-                val copied = contentResolver.openOutputStream(uri!!)?.use { output ->
-                    source.inputStream().use { input -> input.copyTo(output) }
-                } ?: throw IOException("Hedef dosya açılamadı")
-
-                if (copied != source.length()) {
-                    throw IOException("Boyut uyuşmazlığı: kaynak ${source.length()} bayt, kopya $copied bayt")
+                if (report.toString().endsWith("\n\n") &&
+                    !report.contains("Boyut:")) {
+                    report.append("Aranan dosyalar bulunamadı.")
                 }
 
-                val complete = ContentValues().apply {
-                    put(MediaStore.MediaColumns.IS_PENDING, 0)
-                }
-                if (contentResolver.update(uri!!, complete, null, null) != 1) {
-                    throw IOException("Dosya tamamlandı olarak işaretlenemedi")
-                }
-
-                runOnUiThread {
-                    Toast.makeText(
-                        this,
-                        "Maske aktarıldı: $copied bayt. Downloads/PocketCompanion",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            } catch (e: Exception) {
-                uri?.let { contentResolver.delete(it, null, null) }
-                android.util.Log.e("PocketCompanion", "Mask export failed", e)
                 runOnUiThread {
                     androidx.appcompat.app.AlertDialog.Builder(this)
-                        .setTitle("Maske aktarılamadı")
-                        .setMessage("${e.javaClass.simpleName}: ${e.message ?: "Ayrıntı yok"}")
+                        .setTitle("Model dosyası teşhisi")
+                        .setMessage(report.toString())
+                        .setPositiveButton("Tamam", null)
+                        .show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle("Teşhis hatası")
+                        .setMessage("${e.javaClass.simpleName}: ${e.message}")
                         .setPositiveButton("Tamam", null)
                         .show()
                 }

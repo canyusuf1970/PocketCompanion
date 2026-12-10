@@ -69,8 +69,10 @@ class SettingsSheet(
         isOpen = true
 Diag.log("SETTINGS state setup=${binding.setupPanel.visibility} sheet=${binding.settingsSheet.visibility} children=${binding.settingsContent.childCount}")
         binding.settingsScrim.visibility = View.VISIBLE
-        binding.settingsScrim.animate().alpha(1f).setDuration(200).start()
+        binding.settingsScrim.bringToFront()
         binding.settingsSheet.visibility = View.VISIBLE
+        binding.settingsSheet.bringToFront()
+        binding.settingsScrim.animate().alpha(1f).setDuration(200).start()
         binding.settingsSheet.post {
             binding.settingsSheet.translationY = binding.settingsSheet.height.toFloat()
             binding.settingsSheet.animate().translationY(0f).setDuration(240).start()

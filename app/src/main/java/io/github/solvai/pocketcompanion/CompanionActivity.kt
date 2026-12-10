@@ -9,6 +9,7 @@ import ai.guiji.duix.sdk.client.thread.RenderThread
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.content.ContentValues
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
@@ -17,6 +18,7 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.opengl.GLSurfaceView
 import android.os.Build
+import android.os.Environment
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -127,6 +129,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         super.onNewIntent(intent)
         val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         if (!debuggable || intent == null) return
+        if (intent.getBooleanExtra("exportMask", false)) exportAvatarMask()
         if (intent.getBooleanExtra("openSettings", false)) settings.show(avatar, voiceChoice, promptTemplate)
         if (intent.getBooleanExtra("scrollSettings", false)) {
             binding.settingsScroll.post { binding.settingsScroll.fullScroll(View.FOCUS_DOWN) }
@@ -146,6 +149,66 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         val userVoice = intent.getIntExtra("userVoice", -1)
         intent.getStringExtra("speakAsUser")?.let { text -> Thread { sendSynthesizedVoice(text) }.start() }
         intent.getStringExtra("ttsBench")?.let { threads -> Thread { benchmarkVoice(threads) }.start() }
+    }
+
+    private fun exportAvatarMask() {
+        Thread {
+            var destination = false
+            try {
+                val duixDir = getExternalFilesDir("duix")
+                    ?: throw IOException("Duix klasörü bulunamadı")
+
+                val modelName = avatar.url.substringAfterLast('/').removeSuffix(".zip")
+                val source = File(duixDir, "model/$modelName/weight_168u.bin")
+
+                if (!source.isFile) {
+                    throw IOException("Maske dosyası bulunamadı: ${source.absolutePath}")
+                }
+
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "weight_168u.bin")
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+                    put(
+                        MediaStore.MediaColumns.RELATIVE_PATH,
+                        "${Environment.DIRECTORY_DOWNLOADS}/PocketCompanion"
+                    )
+                }
+
+                val uri = contentResolver.insert(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
+                ) ?: throw IOException("İndirilenler klasörüne kayıt oluşturulamadı")
+
+                try {
+                    val output = contentResolver.openOutputStream(uri)
+                        ?: throw IOException("Hedef dosya açılamadı")
+                    source.inputStream().use { input ->
+                        output.use { input.copyTo(it) }
+                    }
+                } catch (e: Exception) {
+                    contentResolver.delete(uri, null, null)
+                    throw e
+                }
+
+                destination = true
+            } catch (e: Exception) {
+                android.util.Log.e("PocketCompanion", "Mask export failed", e)
+                runOnUiThread {
+                    Toast.makeText(
+                        this, "Maske aktarılamadı: ${e.message}", Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+
+            if (destination) {
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        "Maske Downloads/PocketCompanion klasörüne aktarıldı.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }.start()
     }
 
     private fun applyWindowInsets() {

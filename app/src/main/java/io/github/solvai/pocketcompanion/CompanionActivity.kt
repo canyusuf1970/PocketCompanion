@@ -82,6 +82,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivityCompanionBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        Diag.init(applicationContext)
         applyWindowInsets()
 
         prefs = getSharedPreferences("companion", MODE_PRIVATE)

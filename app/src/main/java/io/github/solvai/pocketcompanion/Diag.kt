@@ -1,12 +1,24 @@
 package io.github.solvai.pocketcompanion
 
 import android.util.Log
+import android.content.Context
+import java.io.File
 import org.json.JSONObject
 
 /** Logs reply speed and lip rendering under the PocketDiag tag. */
 object Diag {
 
     private const val TAG = "PocketDiag"
+    private var logFile: File? = null
+
+    @Synchronized
+    fun init(context: Context) {
+        val dir = context.getExternalFilesDir("diagnostics")
+            ?: File(context.filesDir, "diagnostics")
+        dir.mkdirs()
+        logFile = File(dir, "pocketdiag.log")
+        log("diagnostics file: ${logFile?.absolutePath}")
+    }
 
     private val seenEvents = HashSet<String>()
 
@@ -27,6 +39,13 @@ object Diag {
 
     fun log(message: String) {
         Log.i(TAG, message)
+        synchronized(this) {
+            runCatching {
+                logFile?.appendText("${System.currentTimeMillis()} $message\n")
+            }.onFailure {
+                Log.e(TAG, "Could not write diagnostic file", it)
+            }
+        }
     }
 
     @Synchronized

@@ -59,7 +59,7 @@ jobs:
         run: |
           for attempt in 1 2 3; do
             echo "Build attempt $attempt/3"
-            if ./gradlew --no-daemon :app:assembleRelease; then
+            if ./gradlew --no-daemon :app:assembleRelease :app:assembleMaskTest; then
               exit 0
             fi
             if [ "$attempt" -lt 3 ]; then
@@ -75,6 +75,13 @@ jobs:
         with:
           name: PocketCompanion-Release-APK
           path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Upload MaskTest APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PocketCompanion-MaskTest-APK
+          path: app/build/outputs/apk/maskTest/*.apk
           if-no-files-found: error
 
       - name: Clean signing files

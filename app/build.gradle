@@ -42,6 +42,12 @@ android {
             minifyEnabled false
             if (keystoreFile.exists()) signingConfig signingConfigs.release
         }
+        maskTest {
+            initWith release
+            debuggable true
+            if (keystoreFile.exists()) signingConfig signingConfigs.release
+            matchingFallbacks = ['release']
+        }
     }
 
     compileOptions {

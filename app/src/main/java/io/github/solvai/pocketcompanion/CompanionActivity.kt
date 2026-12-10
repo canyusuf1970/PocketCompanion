@@ -161,7 +161,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
     private fun exportAvatarMask() {
         Thread {
-            var destination = false
+            var uri: android.net.Uri? = null
             try {
                 val duixDir = getExternalFilesDir("duix")
                     ?: throw IOException("Duix klasörü bulunamadı")
@@ -169,8 +169,8 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 val modelName = avatar.url.substringAfterLast('/').removeSuffix(".zip")
                 val source = File(duixDir, "model/$modelName/weight_168u.bin")
 
-                if (!source.isFile) {
-                    throw IOException("Maske dosyası bulunamadı: ${source.absolutePath}")
+                if (!source.isFile || source.length() == 0L) {
+                    throw IOException("Maske dosyası bulunamadı veya boş: ${source.absolutePath}")
                 }
 
                 val values = ContentValues().apply {
@@ -180,25 +180,37 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                         MediaStore.MediaColumns.RELATIVE_PATH,
                         "${Environment.DIRECTORY_DOWNLOADS}/PocketCompanion"
                     )
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
 
-                val uri = contentResolver.insert(
+                uri = contentResolver.insert(
                     MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
-                ) ?: throw IOException("İndirilenler klasörüne kayıt oluşturulamadı")
+                ) ?: throw IOException("İndirilenler klasöründe kayıt oluşturulamadı")
 
-                try {
-                    val output = contentResolver.openOutputStream(uri)
-                        ?: throw IOException("Hedef dosya açılamadı")
-                    source.inputStream().use { input ->
-                        output.use { input.copyTo(it) }
-                    }
-                } catch (e: Exception) {
-                    contentResolver.delete(uri, null, null)
-                    throw e
+                val copied = contentResolver.openOutputStream(uri!!)?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                } ?: throw IOException("Hedef dosya açılamadı")
+
+                if (copied != source.length()) {
+                    throw IOException("Boyut uyuşmazlığı: kaynak ${source.length()} bayt, kopya $copied bayt")
                 }
 
-                destination = true
+                val complete = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                if (contentResolver.update(uri!!, complete, null, null) != 1) {
+                    throw IOException("Dosya tamamlandı olarak işaretlenemedi")
+                }
+
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        "Maske aktarıldı: $copied bayt. Downloads/PocketCompanion",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             } catch (e: Exception) {
+                uri?.let { contentResolver.delete(it, null, null) }
                 android.util.Log.e("PocketCompanion", "Mask export failed", e)
                 runOnUiThread {
                     androidx.appcompat.app.AlertDialog.Builder(this)
@@ -206,16 +218,6 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                         .setMessage("${e.javaClass.simpleName}: ${e.message ?: "Ayrıntı yok"}")
                         .setPositiveButton("Tamam", null)
                         .show()
-                }
-            }
-
-            if (destination) {
-                runOnUiThread {
-                    Toast.makeText(
-                        this,
-                        "Maske Downloads/PocketCompanion klasörüne aktarıldı.",
-                        Toast.LENGTH_LONG
-                    ).show()
                 }
             }
         }.start()

@@ -67,6 +67,7 @@ class SettingsSheet(
         selectVoice(voice)
 
         isOpen = true
+Diag.log("SETTINGS state setup=${binding.setupPanel.visibility} sheet=${binding.settingsSheet.visibility} children=${binding.settingsContent.childCount}")
         binding.settingsScrim.visibility = View.VISIBLE
         binding.settingsScrim.animate().alpha(1f).setDuration(200).start()
         binding.settingsSheet.visibility = View.VISIBLE

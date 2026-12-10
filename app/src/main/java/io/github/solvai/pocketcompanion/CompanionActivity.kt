@@ -167,11 +167,11 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                     ?: throw IOException("Duix klasörü bulunamadı")
 
                 val modelName = avatar.url.substringAfterLast('/').removeSuffix(".zip")
-                val source = File(duixDir, "model/$modelName/weight_168u.bin")
-
-                if (!source.isFile || source.length() == 0L) {
-                    throw IOException("Maske dosyası bulunamadı veya boş: ${source.absolutePath}")
-                }
+                val source = listOf(
+                    File(duixDir, "model/$modelName/wb"),
+                    File(duixDir, "model/gj_dh_res/wb")
+                ).firstOrNull { it.isFile && it.length() > 0L }
+                    ?: throw IOException("Deşifre edilmiş maske bulunamadı. Model: $modelName")
 
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, "weight_168u.bin")

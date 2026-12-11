@@ -392,7 +392,12 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             }
             startActivity(Intent.createChooser(share, "Tanılama kaydını paylaş"))
         }.onFailure {
-            Toast.makeText(this, "Paylaşım açılamadı: ${it.message}", Toast.LENGTH_LONG).show()
+            Diag.log("DIAGNOSTICS SHARE FAILED: ${it.stackTraceToString()}")
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Paylaşım hatası")
+                .setMessage(it.toString())
+                .setPositiveButton("Tamam", null)
+                .show()
         }
     }
 

@@ -55,13 +55,11 @@ class SpeechQueue(
      * still generating makes both fight for the same fast cores and slows everything down.
      */
     fun addText(delta: String) {
-        held.addAll(splitter.add(delta))
+        splitter.add(delta).forEach(::enqueue)
     }
 
     fun finishResponse() {
-        val all = held + listOfNotNull(splitter.flush())
-        held.clear()
-        SentenceSplitter.quickStart(all).forEach(::enqueue)
+        splitter.flush()?.let(::enqueue)
     }
 
     /** Speaks one line outside of a reply, such as a voice sample. */

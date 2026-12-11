@@ -819,7 +819,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         const val MIN_RECOMMENDED_RAM = 7_000_000_000L
         const val CAPTION_LINGER_MS = 5_000L
         const val TTS_THREADS = 4 // measured best; 6 and 8 are slower on this 4+4 core CPU
-        const val ASR_THREADS = 4 // the language model is idle while the user talks
+        const val ASR_THREADS = 1 // SEDA balanced is tuned for one CPU thread
         const val AVATAR_RELEASE_TIMEOUT_MS = 8_000L
         const val PREF_AVATAR = "avatar"
         const val PREF_VOICE = "voice"
@@ -842,11 +842,9 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         const val SUPERTONIC_REPO = "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main"
         val SUPERTONIC_FILES = listOf("duration_predictor.int8.onnx", "text_encoder.int8.onnx", "vector_estimator.int8.onnx", "vocoder.int8.onnx", "tts.json", "unicode_indexer.bin", "voice.bin")
 
-        // Nemotron Speech Streaming 0.6B, 560 ms chunks, English, from sherpa-onnx's "asr-models" release
-        // (sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25.tar.bz2). That release only
-        // has the .tar.bz2, so the four unpacked files are mirrored on this project's GitHub release.
-        const val ASR_NAME = "nemotron-speech-streaming-en-0.6b-560ms-int8"
-        const val ASR_REPO = "https://github.com/SolvAI/PocketCompanion/releases/download/speech-model-v1"
+        // SEDA v0.2 Turkish streaming ASR, balanced 1.28 s chunks with language-model rescoring.
+        const val ASR_NAME = "seda-v0.2-balanced"
+        const val ASR_REPO = "https://huggingface.co/atasoglu/seda-v0.2/resolve/main"
 
         const val FIRST_DOWNLOAD_GB = 5 // Gemma 3.4 GB, vision 0.6 GB, speech recognition 0.7 GB, voice 0.3 GB
     }

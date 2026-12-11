@@ -1,6 +1,7 @@
 package io.github.solvai.pocketcompanion
 
 import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.OnlineLMConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
@@ -10,7 +11,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * On-device streaming speech recognition (NVIDIA Nemotron Speech Streaming 0.6B, through sherpa-onnx).
+ * On-device Turkish streaming speech recognition (SEDA v0.2, through sherpa-onnx).
  * Audio is decoded while the user is still talking, so the text is ready soon after they let go.
  */
 class StreamingAsr(dir: File, threads: Int) {
@@ -31,7 +32,14 @@ class StreamingAsr(dir: File, threads: Int) {
                 ),
                 tokens = File(dir, TOKENS).path,
                 numThreads = threads,
+                modelType = "zipformer2",
             ),
+            lmConfig = OnlineLMConfig(
+                model = File(dir, LM).path,
+                scale = 0.6f,
+            ),
+            decodingMethod = "modified_beam_search",
+            maxActivePaths = 4,
             enableEndpoint = false, // releasing the talk button ends the turn
         ),
     )
@@ -130,15 +138,16 @@ class StreamingAsr(dir: File, threads: Int) {
 
     companion object {
         const val SAMPLE_RATE = 16_000
-        private const val FEATURE_DIM = 128 // NeMo models use 128 mel bins
+        private const val FEATURE_DIM = 80 // SEDA uses 80 mel bins
         private const val LEAD_PADDING_SECONDS = 0.5f
-        private const val TAIL_PADDING_SECONDS = 0.7f // a bit more than one 560 ms chunk plus its look-back
+        private const val TAIL_PADDING_SECONDS = 1.5f // SEDA balanced uses 1.28 s chunks
 
         const val ENCODER = "encoder.int8.onnx"
-        const val DECODER = "decoder.int8.onnx"
+        const val DECODER = "decoder.onnx"
         const val JOINER = "joiner.int8.onnx"
         const val TOKENS = "tokens.txt"
-        val FILES = listOf(ENCODER, DECODER, JOINER, TOKENS)
+        const val LM = "lm/rnnlm.int8.onnx"
+        val FILES = listOf(ENCODER, DECODER, JOINER, TOKENS, LM)
 
         /** For a two-line caption: the end of what was heard, starting at a word. */
         fun tail(text: String, maxChars: Int = 90): String {

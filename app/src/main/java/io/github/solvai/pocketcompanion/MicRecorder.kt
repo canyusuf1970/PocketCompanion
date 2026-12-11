@@ -17,7 +17,7 @@ class MicRecorder(private val rate: Int, private val onSamples: (FloatArray) -> 
     @SuppressLint("MissingPermission")
     fun start() {
         val minBuffer = AudioRecord.getMinBufferSize(rate, CHANNEL, ENCODING)
-        val record = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate, CHANNEL, ENCODING, minBuffer * 2)
+        val record = AudioRecord(MediaRecorder.AudioSource.MIC, rate, CHANNEL, ENCODING, minBuffer * 2)
         recorded = 0
         running = true
         thread = Thread {

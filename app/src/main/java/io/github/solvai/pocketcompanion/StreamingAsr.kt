@@ -104,7 +104,15 @@ class StreamingAsr(dir: File, threads: Int) {
         if (id != session || stream !== current) return
         decodeReady(current)
         val text = textOf(current)
-        Diag.log("asr endpoint: $text")
+        val seconds = audioSamples.toDouble() / SAMPLE_RATE
+        Diag.log(
+            "LIVE ASR %.1f s audio, decoding %.2f s (RTF %.2f): %s".format(
+                seconds,
+                decodeNanos / 1e9,
+                decodeNanos / 1e9 / seconds.coerceAtLeast(0.1),
+                text,
+            ),
+        )
         current.release()
         stream = null
         lastText = ""

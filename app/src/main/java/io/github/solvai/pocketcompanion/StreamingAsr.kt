@@ -44,7 +44,7 @@ class StreamingAsr(dir: File, threads: Int) {
             maxActivePaths = 4,
             endpointConfig = EndpointConfig(
                 rule1 = EndpointRule(true, 2.5f, 0.0f),
-                rule2 = EndpointRule(true, 0.8f, 0.0f),
+                rule2 = EndpointRule(true, 2.5f, 0.0f),
                 rule3 = EndpointRule(true, 2.5f, 0.0f),
             ),
             enableEndpoint = true,

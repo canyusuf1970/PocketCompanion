@@ -43,8 +43,8 @@ class StreamingAsr(dir: File, threads: Int) {
             decodingMethod = "modified_beam_search",
             maxActivePaths = 4,
             endpointConfig = EndpointConfig(
-                rule1 = EndpointRule(false, 2.5f, 0.0f),
-                rule2 = EndpointRule(false, 2.5f, 0.0f),
+                rule1 = EndpointRule(true, 2.5f, 0.0f),
+                rule2 = EndpointRule(true, 0.8f, 0.0f),
                 rule3 = EndpointRule(true, 2.5f, 0.0f),
             ),
             enableEndpoint = true,
@@ -102,6 +102,11 @@ class StreamingAsr(dir: File, threads: Int) {
 
     private fun finishEndpoint(id: Int, current: OnlineStream) {
         if (id != session || stream !== current) return
+        current.acceptWaveform(
+            FloatArray((SAMPLE_RATE * TAIL_PADDING_SECONDS).toInt()),
+            SAMPLE_RATE,
+        )
+        current.inputFinished()
         decodeReady(current)
         val text = textOf(current)
         val seconds = audioSamples.toDouble() / SAMPLE_RATE

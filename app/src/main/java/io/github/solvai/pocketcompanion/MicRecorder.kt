@@ -24,7 +24,7 @@ class MicRecorder(private val rate: Int, private val onSamples: (FloatArray) -> 
 
         val record = try {
             AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.MIC,
                 rate, CHANNEL, ENCODING,
                 maxOf(minBuffer * 2, rate / 5 * 2),
             )
@@ -44,7 +44,7 @@ class MicRecorder(private val rate: Int, private val onSamples: (FloatArray) -> 
         thread = Thread {
             try {
                 record.startRecording()
-                Diag.log("MIC started: source=VOICE_RECOGNITION rate=$rate state=${record.recordingState}")
+                Diag.log("MIC started: source=MIC rate=$rate state=${record.recordingState}")
                 if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
                     Diag.log("MIC ERROR: recording did not start")
                     return@Thread

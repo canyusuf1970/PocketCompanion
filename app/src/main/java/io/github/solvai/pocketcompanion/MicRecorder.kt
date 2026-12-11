@@ -22,12 +22,29 @@ class MicRecorder(private val rate: Int, private val onSamples: (FloatArray) -> 
         running = true
         thread = Thread {
             val buffer = ShortArray(rate / 10)
+            var meterSamples = 0
+            var meterSquares = 0.0
+            var meterPeak = 0.0
             record.startRecording()
             while (running) {
                 val read = record.read(buffer, 0, buffer.size)
                 if (read <= 0) continue
                 recorded += read
-                onSamples(FloatArray(read) { buffer[it] / 32768f })
+                val samples = FloatArray(read) { buffer[it] / 32768f }
+                for (sample in samples) {
+                    val level = kotlin.math.abs(sample.toDouble())
+                    if (level > meterPeak) meterPeak = level
+                    meterSquares += sample.toDouble() * sample
+                }
+                meterSamples += read
+                if (meterSamples >= rate) {
+                    val rms = kotlin.math.sqrt(meterSquares / meterSamples)
+                    Diag.log("MIC LEVEL: peak=%.4f rms=%.4f".format(meterPeak, rms))
+                    meterSamples = 0
+                    meterSquares = 0.0
+                    meterPeak = 0.0
+                }
+                onSamples(samples)
             }
             record.stop()
             record.release()

@@ -43,8 +43,8 @@ class StreamingAsr(dir: File, threads: Int) {
             decodingMethod = "modified_beam_search",
             maxActivePaths = 4,
             endpointConfig = EndpointConfig(
-                rule1 = EndpointRule(false, 0.35f, 0.0f),
-                rule2 = EndpointRule(false, 0.55f, 0.0f),
+                rule1 = EndpointRule(false, 2.5f, 0.0f),
+                rule2 = EndpointRule(false, 2.5f, 0.0f),
                 rule3 = EndpointRule(true, 2.5f, 0.0f),
             ),
             enableEndpoint = true,

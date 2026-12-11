@@ -20,6 +20,8 @@ object Diag {
         log("diagnostics file: ${logFile?.absolutePath}")
     }
 
+    fun file(): File? = logFile
+
     private val seenEvents = HashSet<String>()
 
     private var responseIndex = 0

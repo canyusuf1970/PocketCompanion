@@ -33,6 +33,7 @@ class SettingsSheet(
         fun isDownloaded(option: AvatarOption): Boolean
         fun onPromptSaved(template: String)
         fun onModelDiagnostics()
+        fun onShareDiagnostics()
     }
 
     private class Card(val root: FrameLayout, val size: TextView)
@@ -112,6 +113,25 @@ Diag.log("SETTINGS state setup=${binding.setupPanel.visibility} sheet=${binding.
         content.addView(promptEditor())
         content.addView(credits())
         content.addView(diagnosticButton())
+        content.addView(shareDiagnosticsButton())
+    }
+
+    private fun shareDiagnosticsButton() = TextView(context).apply {
+        text = "Tanılama kaydını paylaş"
+        textSize = 14f
+        gravity = Gravity.CENTER
+        background = drawable(R.drawable.bg_chip)
+        setTextColor(ContextCompat.getColor(context, R.color.paper))
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        isClickable = true
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = dp(8)
+            bottomMargin = dp(16)
+        }
+        setOnClickListener { listener.onShareDiagnostics() }
     }
 
     private fun diagnosticButton() = TextView(context).apply {

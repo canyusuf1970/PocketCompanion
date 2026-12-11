@@ -35,6 +35,7 @@ import android.widget.ImageView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -371,6 +372,30 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     /** New instructions take effect on a fresh conversation, so old replies don't pull her back. */
+    override fun onShareDiagnostics() {
+        val file = Diag.file()
+        if (file == null || !file.exists() || file.length() == 0L) {
+            Toast.makeText(this, "Henüz tanılama kaydı bulunamadı", Toast.LENGTH_LONG).show()
+            return
+        }
+        runCatching {
+            val uri = FileProvider.getUriForFile(
+                this,
+                "\${BuildConfig.APPLICATION_ID}.fileprovider",
+                file,
+            )
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "PocketCompanion tanılama kaydı")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(share, "Tanılama kaydını paylaş"))
+        }.onFailure {
+            Toast.makeText(this, "Paylaşım açılamadı: \${it.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onModelDiagnostics() {
         exportAvatarMask()
     }

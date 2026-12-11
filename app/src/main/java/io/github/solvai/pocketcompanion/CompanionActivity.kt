@@ -303,6 +303,10 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             supertonic = SupertonicVoice(supertonicDir, TTS_THREADS).also { it.speakerId = voiceChoice.speakerId; speech.attachVoice(it) }
 
             showSetup("Opening her ears", -1)
+            StreamingAsr.FILES.forEach { name ->
+                val file = File(asrDir, name)
+                Diag.log("ASR FILE: $name exists=${file.isFile} bytes=${if (file.isFile) file.length() else -1}")
+            }
             val asrStart = System.currentTimeMillis()
             asr = StreamingAsr(asrDir, ASR_THREADS)
             Diag.log("speech recognizer loaded in ${System.currentTimeMillis() - asrStart} ms")

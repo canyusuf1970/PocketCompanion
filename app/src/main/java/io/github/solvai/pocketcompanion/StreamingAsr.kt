@@ -94,7 +94,7 @@ class StreamingAsr(dir: File, threads: Int) {
                 lastText = text
                 listener?.onHeardSoFar(text)
             }
-            if (autoEndpoint && recognizer.isEndpoint(current)) {
+            if (false && autoEndpoint && recognizer.isEndpoint(current)) {
                 finishEndpoint(id, current)
             }
         }

@@ -1,5 +1,7 @@
 package io.github.solvai.pocketcompanion
 
+import com.k2fsa.sherpa.onnx.EndpointConfig
+import com.k2fsa.sherpa.onnx.EndpointRule
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OnlineLMConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
@@ -40,7 +42,12 @@ class StreamingAsr(dir: File, threads: Int) {
             ),
             decodingMethod = "modified_beam_search",
             maxActivePaths = 4,
-            enableEndpoint = false, // releasing the talk button ends the turn
+            endpointConfig = EndpointConfig(
+                rule1 = EndpointRule(true, 0.35f, 0.0f),
+                rule2 = EndpointRule(false, 0.55f, 0.0f),
+                rule3 = EndpointRule(true, 1.2f, 0.0f),
+            ),
+            enableEndpoint = true,
         ),
     )
 
@@ -51,11 +58,12 @@ class StreamingAsr(dir: File, threads: Int) {
     private var lastText = ""
     private var audioSamples = 0L
     private var decodeNanos = 0L
+    @Volatile private var autoEndpoint = false
 
     @Volatile private var session = 0
 
     /** Begins a new utterance; anything still pending from the previous one is dropped. */
-    fun start(listener: Listener) {
+    fun start(listener: Listener, autoEndpoint: Boolean = false) {
         val id = ++session
         worker.execute {
             if (id != session) return@execute
@@ -66,6 +74,7 @@ class StreamingAsr(dir: File, threads: Int) {
                 it.acceptWaveform(FloatArray((SAMPLE_RATE * LEAD_PADDING_SECONDS).toInt()), SAMPLE_RATE)
             }
             this.listener = listener
+            this.autoEndpoint = autoEndpoint
             lastText = ""
             audioSamples = 0
             decodeNanos = 0
@@ -85,7 +94,23 @@ class StreamingAsr(dir: File, threads: Int) {
                 lastText = text
                 listener?.onHeardSoFar(text)
             }
+            if (autoEndpoint && recognizer.isEndpoint(current)) {
+                finishEndpoint(id, current)
+            }
         }
+    }
+
+    private fun finishEndpoint(id: Int, current: OnlineStream) {
+        if (id != session || stream !== current) return
+        decodeReady(current)
+        val text = textOf(current)
+        Diag.log("asr endpoint: $text")
+        current.release()
+        stream = null
+        lastText = ""
+        audioSamples = 0
+        decodeNanos = 0
+        listener?.onHeard(text)
     }
 
     /** The user stopped talking: decodes what is left and reports the whole utterance. */

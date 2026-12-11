@@ -57,6 +57,8 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private var client: ChatClient? = null
     private var mic: MicRecorder? = null
     private var asr: StreamingAsr? = null
+    private var liveMode = false
+    private var pendingLiveStart = false
     private val player = LipSyncPlayer { duix }
     private lateinit var speech: SpeechQueue
     private lateinit var settings: SettingsSheet
@@ -113,6 +115,8 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
     override fun onDestroy() {
         super.onDestroy()
+        liveMode = false
+        pendingLiveStart = false
         ui.removeCallbacksAndMessages(null)
         mic?.stop()
         asr?.release()
@@ -239,6 +243,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             }
         }
         binding.btnAttach.setOnClickListener { onAttachClicked() }
+        binding.btnLive.setOnClickListener { toggleLiveMode() }
         binding.btnAction.setOnTouchListener { button, event ->
             if (!ready) return@setOnTouchListener true
             when (event.actionMasked) {
@@ -609,6 +614,68 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         updateActionIcon()
     }
 
+    private fun toggleLiveMode() {
+        if (liveMode) {
+            stopLiveMode()
+            return
+        }
+        if (!ready || client == null || asr == null) {
+            Toast.makeText(this, "Please wait until setup is complete", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED) {
+            pendingLiveStart = true
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC)
+            return
+        }
+        startLiveMode()
+    }
+
+    private fun startLiveMode() {
+        if (!ready || asr == null || client == null) return
+        pendingLiveStart = false
+        liveMode = true
+        binding.btnLive.text = "STOP"
+        binding.btnLive.contentDescription = "Stop live conversation"
+        binding.btnLive.setBackgroundResource(R.drawable.bg_action_recording)
+        startLiveListening()
+        Toast.makeText(this, "Live conversation started", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun stopLiveMode() {
+        pendingLiveStart = false
+        liveMode = false
+        mic?.let { recorder ->
+            mic = null
+            recorder.stop()
+        }
+        asr?.cancel()
+        binding.btnLive.text = "LIVE"
+        binding.btnLive.contentDescription = "Start live conversation"
+        binding.btnLive.setBackgroundResource(R.drawable.bg_action)
+        showStatus(null)
+        setCaptionsVisible(false)
+        Diag.log("live mode stopped")
+    }
+
+    private fun startLiveListening() {
+        if (!liveMode || mic != null || responding) return
+        val recognizer = asr ?: return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED) {
+            stopLiveMode()
+            return
+        }
+        binding.tvUser.text = ""
+        binding.tvUser.visibility = View.GONE
+        setCaptionsVisible(true)
+        showStatus("Listening")
+        recognizer.start(this, autoEndpoint = true)
+        mic = MicRecorder(StreamingAsr.SAMPLE_RATE) { recognizer.accept(it) }.also { it.start() }
+        Diag.log("live listening started")
+    }
+
     private fun startTalking() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC)
@@ -659,7 +726,21 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
     override fun onHeard(text: String) {
         runOnUiThread {
-            if (mic != null) return@runOnUiThread // already talking again
+            if (liveMode) {
+                val recorder = mic
+                mic = null
+                recorder?.stop()
+                if (!liveMode) return@runOnUiThread
+                if (text.isBlank()) {
+                    showStatus("Listening")
+                    ui.postDelayed({ startLiveListening() }, 350)
+                } else {
+                    Diag.log("live user said: $text")
+                    sendMessage(text)
+                }
+                return@runOnUiThread
+            }
+            if (mic != null) return@runOnUiThread
             if (text.isBlank()) {
                 endListening()
                 Toast.makeText(this, "Sorry, I didn't catch that", Toast.LENGTH_SHORT).show()
@@ -739,6 +820,11 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private fun onSpeechDrained() {
         if (responding || mic != null) return
         Diag.log("speech drained")
+        if (liveMode) {
+            ui.removeCallbacks(fadeCaptions)
+            ui.postDelayed({ startLiveListening() }, 350)
+            return
+        }
         showStatus(null)
         ui.removeCallbacks(fadeCaptions)
         ui.postDelayed(fadeCaptions, CAPTION_LINGER_MS)
@@ -750,8 +836,13 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_MIC && grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this, "${avatar.name} needs the microphone to hear you", Toast.LENGTH_LONG).show()
+        if (requestCode == REQUEST_MIC) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                if (pendingLiveStart) startLiveMode()
+            } else {
+                pendingLiveStart = false
+                Toast.makeText(this, "${avatar.name} needs the microphone to hear you", Toast.LENGTH_LONG).show()
+            }
         }
     }
 

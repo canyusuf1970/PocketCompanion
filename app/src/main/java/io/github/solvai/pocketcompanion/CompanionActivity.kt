@@ -381,7 +381,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         runCatching {
             val uri = FileProvider.getUriForFile(
                 this,
-                "\${BuildConfig.APPLICATION_ID}.fileprovider",
+                "${BuildConfig.APPLICATION_ID}.fileprovider",
                 file,
             )
             val share = Intent(Intent.ACTION_SEND).apply {
@@ -392,7 +392,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             }
             startActivity(Intent.createChooser(share, "Tanılama kaydını paylaş"))
         }.onFailure {
-            Toast.makeText(this, "Paylaşım açılamadı: \${it.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Paylaşım açılamadı: ${it.message}", Toast.LENGTH_LONG).show()
         }
     }
 

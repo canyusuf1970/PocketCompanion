@@ -539,11 +539,16 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                         done.countDown()
                     }
                     Constant.CALLBACK_EVENT_AUDIO_PLAY_START -> {
+                        Diag.log("DUIX AUDIO_PLAY_START")
                         DemoAudio.playStarted()
                         runOnUiThread { onSentencePlaying() }
                     }
-                    Constant.CALLBACK_EVENT_AUDIO_PLAY_END -> speech.onPlayEnded()
+                    Constant.CALLBACK_EVENT_AUDIO_PLAY_END -> {
+                        Diag.log("DUIX AUDIO_PLAY_END")
+                        speech.onPlayEnded()
+                    }
                     Constant.CALLBACK_EVENT_AUDIO_PLAY_ERROR -> {
+                        Diag.log("DUIX AUDIO_PLAY_ERROR: $message")
                         showStatus("Audio error: $message")
                         speech.onPlayEnded()
                     }

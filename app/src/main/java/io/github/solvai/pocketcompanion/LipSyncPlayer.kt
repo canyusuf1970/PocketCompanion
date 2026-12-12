@@ -14,6 +14,7 @@ class LipSyncPlayer(private val duix: () -> DUIX?) {
 
     @Synchronized
     fun begin() {
+        Diag.log("LIPSYNC begin")
         prebuffer.reset()
         pushing = false
         pushedBytes = 0
@@ -22,7 +23,7 @@ class LipSyncPlayer(private val duix: () -> DUIX?) {
 
     @Synchronized
     fun feed(pcm: ByteArray) {
-        if (!accepting) return
+        if (!accepting) { Diag.log("LIPSYNC feed ignored: not accepting"); return }
         if (pushing) {
             push(pcm)
             return
@@ -33,7 +34,8 @@ class LipSyncPlayer(private val duix: () -> DUIX?) {
 
     @Synchronized
     fun end() {
-        if (!accepting) return
+        if (!accepting) { Diag.log("LIPSYNC end ignored: not accepting"); return }
+        Diag.log("LIPSYNC end: pushedBytes=$pushedBytes, prebuffer=${prebuffer.size()}, pushing=$pushing, duixAvailable=${duix() != null}")
         accepting = false
         if (!pushing) {
             if (prebuffer.size() == 0) return
@@ -58,6 +60,7 @@ class LipSyncPlayer(private val duix: () -> DUIX?) {
     }
 
     private fun startPushing() {
+        Diag.log("LIPSYNC startPush: buffered=${prebuffer.size()}, duixAvailable=${duix() != null}")
         duix()?.startPush()
         pushing = true
         push(prebuffer.toByteArray())
@@ -72,6 +75,7 @@ class LipSyncPlayer(private val duix: () -> DUIX?) {
             offset = end
         }
         pushedBytes += pcm.size
+        if (pushedBytes == pcm.size.toLong() || pushedBytes % 24000L < pcm.size) Diag.log("LIPSYNC pushedBytes=$pushedBytes")
     }
 
     private companion object {

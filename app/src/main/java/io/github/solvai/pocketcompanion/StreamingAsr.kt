@@ -114,6 +114,7 @@ class StreamingAsr(dir: File, threads: Int) {
         decodeReady(current)
         val finalText = textOf(current)
         val text = finalText.ifBlank { lastNonBlankText }
+        Diag.log("ASR FALLBACK: finalBlank=${finalText.isBlank()}, saved='$lastNonBlankText', used='$text'")
         val seconds = audioSamples.toDouble() / SAMPLE_RATE
         Diag.log(
             "LIVE ASR %.1f s audio, decoding %.2f s (RTF %.2f): %s".format(
@@ -144,6 +145,7 @@ class StreamingAsr(dir: File, threads: Int) {
             decodeReady(current)
             val finalText = textOf(current)
             val text = finalText.ifBlank { lastNonBlankText }
+            Diag.log("ASR FALLBACK: finalBlank=${finalText.isBlank()}, saved='$lastNonBlankText', used='$text'")
             val seconds = audioSamples.toDouble() / SAMPLE_RATE
             Diag.log(
                 "asr %.1f s of speech, decoding took %.2f s (RTF %.2f), final text %d ms after release: %s".format(

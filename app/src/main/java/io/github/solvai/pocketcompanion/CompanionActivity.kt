@@ -856,6 +856,9 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         responding = false
         speech.finishResponse()
         showStatus("Error: ${message.take(60)}")
+        if (speech.isIdle) {
+            runOnUiThread { onSpeechDrained() }
+        }
     }
 
     private fun onSpeechDrained() {

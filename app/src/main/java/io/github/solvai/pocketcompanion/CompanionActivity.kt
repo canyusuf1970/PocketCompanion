@@ -765,7 +765,8 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 mic = null
                 recorder?.stop()
                 if (!liveMode) return@runOnUiThread
-                if (text.isBlank()) {
+                if (text.trim().length < 2) {
+                    Diag.log("live ASR ignored: too short: $text")
                     showStatus("Listening")
                     ui.postDelayed({ startLiveListening() }, 350)
                 } else {

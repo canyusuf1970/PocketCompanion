@@ -36,7 +36,7 @@ class SupertonicVoice(dir: File, threads: Int = 4) : SpeechVoice {
 
         val config = GenerationConfig().apply {
             sid = speakerId.coerceIn(0, 9)
-            numSteps = 8
+            numSteps = 6
             speed = 1.0f
             extra = mapOf("lang" to "tr")
         }

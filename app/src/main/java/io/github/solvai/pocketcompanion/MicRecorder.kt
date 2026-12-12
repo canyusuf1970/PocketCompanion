@@ -24,7 +24,7 @@ class MicRecorder(private val rate: Int, private val onSamples: (FloatArray) -> 
 
         val record = try {
             AudioRecord(
-                MediaRecorder.AudioSource.MIC,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
                 rate, CHANNEL, ENCODING,
                 maxOf(minBuffer * 2, rate / 5 * 2),
             )

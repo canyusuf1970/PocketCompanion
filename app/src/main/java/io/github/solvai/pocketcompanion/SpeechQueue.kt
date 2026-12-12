@@ -22,6 +22,7 @@ class SpeechQueue(
     private val sentences = LinkedBlockingQueue<Sentence>()
     private val splitter = SentenceSplitter()
     private val held = ArrayList<String>()
+    private var quickStartPending = true
     private val idleLock = Object()
     private val voiceReady = CountDownLatch(1)
     private val active = AtomicInteger(0)
@@ -48,18 +49,31 @@ class SpeechQueue(
     fun startResponse() {
         splitter.flush()
         held.clear()
+        quickStartPending = true
     }
 
-    /**
-     * Sentences wait here until the reply is complete. Synthesizing while the language model is
-     * still generating makes both fight for the same fast cores and slows everything down.
-     */
     fun addText(delta: String) {
-        splitter.add(delta).forEach(::enqueue)
+        val complete = splitter.add(delta)
+        if (complete.isEmpty()) return
+
+        val ready = if (quickStartPending) {
+            quickStartPending = false
+            SentenceSplitter.quickStart(complete)
+        } else {
+            complete
+        }
+        ready.forEach(::enqueue)
     }
 
     fun finishResponse() {
-        splitter.flush()?.let(::enqueue)
+        val last = splitter.flush() ?: return
+        val ready = if (quickStartPending) {
+            quickStartPending = false
+            SentenceSplitter.quickStart(listOf(last))
+        } else {
+            listOf(last)
+        }
+        ready.forEach(::enqueue)
     }
 
     /** Speaks one line outside of a reply, such as a voice sample. */

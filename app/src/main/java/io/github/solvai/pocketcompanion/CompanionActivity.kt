@@ -530,6 +530,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         val done = CountDownLatch(1)
         var failure: String? = null
         runOnUiThread {
+            ai.guiji.duix.sdk.client.util.Logger.debugEnable(true)
             duix = DUIX(this, option.url, renderer) { event, message, _ ->
                 when (event) {
                     Constant.CALLBACK_EVENT_INIT_READY -> done.countDown()

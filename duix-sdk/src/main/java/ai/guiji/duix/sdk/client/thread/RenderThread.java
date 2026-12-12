@@ -272,23 +272,37 @@ public class RenderThread extends Thread {
 
         if (frame != null) {
             int readyCnt = scrfdncnn.readycnt(mCurrentBnfSession);
-            if (readyCnt > 0 && audioPlayer != null){
-                if (mLastBnfSession != mCurrentBnfSession){
-                    mLastBnfSession = mCurrentBnfSession;
-                    // 通知新的一段读取完成了,准备播放
-                    audioPlayer.startPlay();
-                }
-                int bnfIndex = audioPlayer.getPlayIndex();
+
+            if (readyCnt > 0 && audioPlayer != null
+                    && mLastBnfSession != mCurrentBnfSession) {
+                mLastBnfSession = mCurrentBnfSession;
+                audioPlayer.startPlay();
+            }
+
+            int bnfIndex = audioPlayer != null ? audioPlayer.getPlayIndex() : -1;
+
+            if (readyCnt > 0 && audioPlayer != null && bnfIndex < readyCnt) {
                 Logger.i("scrfdncnn readyCnt: " + readyCnt + " bnfIndex: " + bnfIndex);
-                scrfRst = scrfdncnn.filerst(mCurrentBnfSession, !TextUtils.isEmpty(frame.sgPath) ? frame.sgPath : frame.rawPath, !TextUtils.isEmpty(frame.maskPath) ? frame.maskPath : "", frame.rect, "", bnfIndex, rawBuffer.array(),  maskBuffer.array(),mModelInfo.getWidth() * mModelInfo.getHeight() * 3);
+                scrfRst = scrfdncnn.filerst(
+                        mCurrentBnfSession,
+                        !TextUtils.isEmpty(frame.sgPath) ? frame.sgPath : frame.rawPath,
+                        !TextUtils.isEmpty(frame.maskPath) ? frame.maskPath : "",
+                        frame.rect, "", bnfIndex,
+                        rawBuffer.array(), maskBuffer.array(),
+                        mModelInfo.getWidth() * mModelInfo.getHeight() * 3);
                 isLip = true;
-                if (scrfRst < 0){
+                if (scrfRst < 0) {
                     Logger.i("scrfdncnn.filerst bnf index: " + bnfIndex + " rst: " + scrfRst);
                 }
             } else {
                 isLip = false;
-                scrfRst = scrfdncnn.fileload(!TextUtils.isEmpty(frame.sgPath) ? frame.sgPath : frame.rawPath, !TextUtils.isEmpty(frame.maskPath) ? frame.maskPath : "", mModelInfo.getWidth(), mModelInfo.getHeight(), rawBuffer.array(), maskBuffer.array(), mModelInfo.getWidth() * mModelInfo.getHeight() * 3);
-                if (scrfRst < 0){
+                scrfRst = scrfdncnn.fileload(
+                        !TextUtils.isEmpty(frame.sgPath) ? frame.sgPath : frame.rawPath,
+                        !TextUtils.isEmpty(frame.maskPath) ? frame.maskPath : "",
+                        mModelInfo.getWidth(), mModelInfo.getHeight(),
+                        rawBuffer.array(), maskBuffer.array(),
+                        mModelInfo.getWidth() * mModelInfo.getHeight() * 3);
+                if (scrfRst < 0) {
                     Logger.i("scrfdncnn.fileload rst: " + scrfRst);
                 }
             }

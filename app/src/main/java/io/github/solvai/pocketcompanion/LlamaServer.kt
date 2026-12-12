@@ -22,7 +22,7 @@ class LlamaServer(private val context: Context, private val model: File, private
     fun start() {
         killStaleServers()
         val libDir = context.applicationInfo.nativeLibraryDir
-        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(4, 6)
+        val threads = 2
         val command = listOf(
             File(libDir, BINARY).path,
             "-m", model.path,

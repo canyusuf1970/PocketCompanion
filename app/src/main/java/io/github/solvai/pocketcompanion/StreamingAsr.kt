@@ -91,6 +91,7 @@ class StreamingAsr(dir: File, threads: Int) {
             decodeReady(current)
             val text = textOf(current)
             if (text != lastText) {
+                Diag.log("ASR PARTIAL: $text")
                 lastText = text
                 listener?.onHeardSoFar(text)
             }

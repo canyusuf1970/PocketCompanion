@@ -56,6 +56,7 @@ class StreamingAsr(dir: File, threads: Int) {
     private var stream: OnlineStream? = null
     private var listener: Listener? = null
     private var lastText = ""
+    private var lastNonBlankText = ""
     private var audioSamples = 0L
     private var decodeNanos = 0L
     @Volatile private var autoEndpoint = false
@@ -76,6 +77,7 @@ class StreamingAsr(dir: File, threads: Int) {
             this.listener = listener
             this.autoEndpoint = autoEndpoint
             lastText = ""
+            lastNonBlankText = ""
             audioSamples = 0
             decodeNanos = 0
         }
@@ -93,6 +95,7 @@ class StreamingAsr(dir: File, threads: Int) {
             if (text != lastText) {
                 Diag.log("ASR PARTIAL: $text")
                 lastText = text
+                if (text.isNotBlank()) lastNonBlankText = text
                 listener?.onHeardSoFar(text)
             }
             if (autoEndpoint && recognizer.isEndpoint(current)) {
@@ -109,7 +112,8 @@ class StreamingAsr(dir: File, threads: Int) {
         )
         current.inputFinished()
         decodeReady(current)
-        val text = textOf(current)
+        val finalText = textOf(current)
+        val text = finalText.ifBlank { lastNonBlankText }
         val seconds = audioSamples.toDouble() / SAMPLE_RATE
         Diag.log(
             "LIVE ASR %.1f s audio, decoding %.2f s (RTF %.2f): %s".format(
@@ -138,7 +142,8 @@ class StreamingAsr(dir: File, threads: Int) {
             current.acceptWaveform(FloatArray((SAMPLE_RATE * TAIL_PADDING_SECONDS).toInt()), SAMPLE_RATE)
             current.inputFinished()
             decodeReady(current)
-            val text = textOf(current)
+            val finalText = textOf(current)
+            val text = finalText.ifBlank { lastNonBlankText }
             val seconds = audioSamples.toDouble() / SAMPLE_RATE
             Diag.log(
                 "asr %.1f s of speech, decoding took %.2f s (RTF %.2f), final text %d ms after release: %s".format(

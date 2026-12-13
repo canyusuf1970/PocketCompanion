@@ -174,26 +174,56 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
                 val modelName = avatar.url.substringAfterLast('/').removeSuffix(".zip")
                 val modelRoot = File(duixDir, "model")
-                val names = setOf("wb", "wb.tmp", "weight_168u.b", "weight_168u.bin")
-
                 val report = StringBuilder()
-                report.append("Model: $modelName\n")
-                report.append("Duix: ${duixDir.absolutePath}\n")
-                report.append("Model klasörü mevcut: ${modelRoot.exists()}\n\n")
 
-                if (modelRoot.isDirectory) {
-                    modelRoot.walkTopDown()
-                        .filter { it.isFile && it.name in names }
-                        .take(100)
-                        .forEach {
-                            report.append("${it.absolutePath}\n")
-                            report.append("Boyut: ${it.length()} bayt\n\n")
-                        }
-                }
+                report.append("Aktif model: $modelName\n")
+                report.append("Model kökü: ${modelRoot.absolutePath}\n\n")
 
-                if (report.toString().endsWith("\n\n") &&
-                    !report.contains("Boyut:")) {
-                    report.append("Aranan dosyalar bulunamadı.")
+                val targets = listOf(
+                    File(modelRoot, modelName),
+                    File(modelRoot, "gj_dh_res")
+                )
+
+                for (dir in targets) {
+                    report.append("KLASÖR: ${dir.name} mevcut=${dir.isDirectory}\n")
+
+                    if (dir.isDirectory) {
+                        dir.walkTopDown()
+                            .filter { it.isFile }
+                            .take(120)
+                            .forEach { file ->
+                                report.append(file.relativeTo(dir).path)
+                                    .append(" | ")
+                                    .append(file.length())
+                                    .append(" byte\n")
+
+                                if (file.extension.equals("json", true) &&
+                                    file.length() < 1_000_000L
+                                ) {
+                                    try {
+                                        val json = org.json.JSONObject(file.readText())
+                                        val keys = json.keys().asSequence().toList()
+
+                                        report.append("  JSON anahtarları: ")
+                                            .append(keys.joinToString(", "))
+                                            .append("\n")
+
+                                        for (key in listOf("actions", "ranges", "reverse")) {
+                                            if (json.has(key)) {
+                                                report.append("  ")
+                                                    .append(key)
+                                                    .append(": ")
+                                                    .append(json.opt(key).toString().take(1200))
+                                                    .append("\n")
+                                            }
+                                        }
+                                    } catch (_: Exception) {
+                                        report.append("  JSON okunamadı veya şifreli.\n")
+                                    }
+                                }
+                            }
+                    }
+                    report.append("\n")
                 }
 
                 runOnUiThread {

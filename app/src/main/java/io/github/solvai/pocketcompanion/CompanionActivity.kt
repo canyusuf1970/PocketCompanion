@@ -3,6 +3,7 @@ package io.github.solvai.pocketcompanion
 import io.github.solvai.pocketcompanion.databinding.ActivityCompanionBinding
 import ai.guiji.duix.sdk.client.Constant
 import ai.guiji.duix.sdk.client.DUIX
+import ai.guiji.duix.sdk.client.loader.ModelInfo
 import ai.guiji.duix.sdk.client.VirtualModelUtil
 import ai.guiji.duix.sdk.client.render.DUIXRenderer
 import ai.guiji.duix.sdk.client.thread.RenderThread
@@ -531,9 +532,19 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         var failure: String? = null
         runOnUiThread {
             ai.guiji.duix.sdk.client.util.Logger.debugEnable(true)
-            duix = DUIX(this, option.url, renderer) { event, message, _ ->
+            duix = DUIX(this, option.url, renderer) { event, message, info ->
                 when (event) {
-                    Constant.CALLBACK_EVENT_INIT_READY -> done.countDown()
+                    Constant.CALLBACK_EVENT_INIT_READY -> {
+                        (info as? ModelInfo)?.let { model ->
+                            val motions = model.motionRegions
+                            Diag.log("AVATAR MOTIONS count=${motions.size}")
+                            motions.forEach { motion ->
+                                Diag.log("AVATAR MOTION name=${motion.name} frames=${motion.frames?.size ?: 0}")
+                            }
+                            Diag.log("AVATAR SILENCE frames=${model.silenceRegion?.frames?.size ?: 0}")
+                        } ?: Diag.log("AVATAR MOTIONS: ModelInfo unavailable")
+                        done.countDown()
+                    }
                     Constant.CALLBACK_EVENT_INIT_ERROR -> {
                         failure = message ?: "avatar failed to start"
                         done.countDown()

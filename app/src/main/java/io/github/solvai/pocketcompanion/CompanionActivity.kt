@@ -61,6 +61,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private var asr: StreamingAsr? = null
     private var liveMode = false
     private var pendingLiveStart = false
+    private var liveMicFailures = 0
     private val player = LipSyncPlayer { duix }
     private lateinit var speech: SpeechQueue
     private lateinit var settings: SettingsSheet
@@ -115,12 +116,31 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         Thread { prepare() }.start()
     }
 
+    override fun onStop() {
+        super.onStop()
+        pendingLiveStart = false
+        if (liveMode) {
+            stopLiveMode()
+        } else {
+            mic?.let { recorder ->
+                mic = null
+                recorder.stop()
+            }
+            asr?.cancel()
+            setRecordingLook(false)
+            endListening()
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         liveMode = false
         pendingLiveStart = false
         ui.removeCallbacksAndMessages(null)
-        mic?.stop()
+        mic?.let { recorder ->
+            mic = null
+            recorder.stop()
+        }
         asr?.release()
         client?.shutdown()
         server?.stop()
@@ -716,6 +736,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private fun startLiveMode() {
         if (!ready || asr == null || client == null) return
         pendingLiveStart = false
+        liveMicFailures = 0
         liveMode = true
         binding.btnLive.text = "STOP"
         binding.btnLive.contentDescription = "Stop live conversation"
@@ -753,8 +774,8 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         setCaptionsVisible(true)
         showStatus("Listening")
         recognizer.start(this, autoEndpoint = true)
-        mic = MicRecorder(StreamingAsr.SAMPLE_RATE) { recognizer.accept(it) }.also { it.start() }
-        Diag.log("live listening started")
+        startMicCapture(recognizer)
+        Diag.log("live listening requested")
     }
 
     private fun startTalking() {
@@ -766,7 +787,40 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         if (client == null) return
         beginListening()
         recognizer.start(this)
-        mic = MicRecorder(StreamingAsr.SAMPLE_RATE) { recognizer.accept(it) }.also { it.start() }
+        startMicCapture(recognizer)
+    }
+
+    private fun startMicCapture(recognizer: StreamingAsr) {
+        val recorder = MicRecorder(StreamingAsr.SAMPLE_RATE) { recognizer.accept(it) }
+        mic = recorder
+        val started = recorder.start {
+            ui.post { handleUnexpectedMicStop(recorder, recognizer) }
+        }
+        if (!started) {
+            handleUnexpectedMicStop(recorder, recognizer)
+        }
+    }
+
+    private fun handleUnexpectedMicStop(recorder: MicRecorder, recognizer: StreamingAsr) {
+        if (mic !== recorder) return
+        mic = null
+        recognizer.cancel()
+        Diag.log("MIC session lost; liveMode=$liveMode")
+
+        if (liveMode) {
+            liveMicFailures++
+            if (liveMicFailures <= 2) {
+                showStatus("Microphone restarting")
+                ui.postDelayed({ startLiveListening() }, 500)
+            } else {
+                stopLiveMode()
+                Toast.makeText(this, "Microphone stopped. Please try again.", Toast.LENGTH_LONG).show()
+            }
+        } else {
+            setRecordingLook(false)
+            endListening()
+            Toast.makeText(this, "Microphone stopped. Please try again.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun stopTalking() {
@@ -817,6 +871,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                     showStatus("Listening")
                     ui.postDelayed({ startLiveListening() }, 350)
                 } else {
+                    liveMicFailures = 0
                     Diag.log("live user said: $text")
                     sendMessage(text)
                 }

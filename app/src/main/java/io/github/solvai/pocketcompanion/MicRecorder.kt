@@ -4,22 +4,33 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Records mono speech while the talk button is held and hands it on in 100 ms pieces, as floats. */
 class MicRecorder(private val rate: Int, private val onSamples: (FloatArray) -> Unit) {
 
     @Volatile
     private var running = false
+    @Volatile
+    private var stopRequested = false
+    @Volatile
+    private var activeRecord: AudioRecord? = null
     private var thread: Thread? = null
     @Volatile
     private var recorded = 0L
 
     @SuppressLint("MissingPermission")
-    fun start() {
+    fun start(onUnexpectedStop: (() -> Unit)? = null): Boolean {
+        if (thread?.isAlive == true) {
+            Diag.log("MIC ERROR: previous recording thread is still alive")
+            return false
+        }
+
         val minBuffer = AudioRecord.getMinBufferSize(rate, CHANNEL, ENCODING)
         if (minBuffer <= 0) {
             Diag.log("MIC ERROR: invalid minimum buffer size: $minBuffer")
-            return
+            return false
         }
 
         val record = try {
@@ -30,25 +41,31 @@ class MicRecorder(private val rate: Int, private val onSamples: (FloatArray) -> 
             )
         } catch (e: Exception) {
             Diag.log("MIC ERROR: AudioRecord creation failed: ${e.message}")
-            return
+            return false
         }
 
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             Diag.log("MIC ERROR: AudioRecord not initialized, state=${record.state}")
             record.release()
-            return
+            return false
         }
 
         recorded = 0
+        stopRequested = false
         running = true
-        thread = Thread {
+        activeRecord = record
+        val startup = CountDownLatch(1)
+        val started = booleanArrayOf(false)
+
+        val worker = Thread {
             try {
                 record.startRecording()
-                Diag.log("MIC started: source=MIC rate=$rate state=${record.recordingState}")
                 if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-                    Diag.log("MIC ERROR: recording did not start")
-                    return@Thread
+                    throw IllegalStateException("AudioRecord did not enter recording state")
                 }
+                started[0] = true
+                Diag.log("MIC started: source=VOICE_RECOGNITION rate=$rate state=${record.recordingState}")
+                startup.countDown()
 
                 val buffer = ShortArray(rate / 10)
                 var meterSamples = 0
@@ -58,7 +75,7 @@ class MicRecorder(private val rate: Int, private val onSamples: (FloatArray) -> 
                 while (running) {
                     val read = record.read(buffer, 0, buffer.size)
                     if (read < 0) {
-                        Diag.log("MIC ERROR: AudioRecord.read returned $read")
+                        if (running) throw IllegalStateException("AudioRecord.read returned $read")
                         break
                     }
                     if (read == 0) continue
@@ -83,7 +100,9 @@ class MicRecorder(private val rate: Int, private val onSamples: (FloatArray) -> 
             } catch (e: Exception) {
                 Diag.log("MIC ERROR: recording exception: ${e.message}")
             } finally {
+                val unexpected = started[0] && !stopRequested
                 running = false
+                startup.countDown()
                 try {
                     if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                         record.stop()
@@ -92,16 +111,54 @@ class MicRecorder(private val rate: Int, private val onSamples: (FloatArray) -> 
                     Diag.log("MIC stop error: ${e.message}")
                 }
                 record.release()
-                Diag.log("MIC released: samples=$recorded")
+                if (activeRecord === record) activeRecord = null
+                Diag.log("MIC released: samples=$recorded unexpected=$unexpected")
+                if (unexpected) onUnexpectedStop?.invoke()
             }
-        }.also { it.start() }
+        }.also {
+            it.name = "PocketMicRecorder"
+            it.start()
+        }
+        thread = worker
+
+        val ready = try {
+            startup.await(3, TimeUnit.SECONDS)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+
+        if (!ready || !started[0]) {
+            Diag.log("MIC ERROR: recording startup failed or timed out")
+            stop()
+            return false
+        }
+        return true
     }
 
     /** Stops recording and returns how many seconds were captured. */
     fun stop(): Double {
+        stopRequested = true
         running = false
-        thread?.join()
-        thread = null
+        try {
+            activeRecord?.let { record ->
+                if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                    record.stop()
+                }
+            }
+        } catch (e: Exception) {
+            Diag.log("MIC stop request error: ${e.message}")
+        }
+
+        val worker = thread
+        if (worker != null && worker !== Thread.currentThread()) {
+            try {
+                worker.join()
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+        if (worker == null || !worker.isAlive) thread = null
         return recorded.toDouble() / rate
     }
 

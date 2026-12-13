@@ -157,14 +157,13 @@ class StreamingAsr(dir: File, threads: Int) {
             )
         } else {
             Diag.log(
-                "asr %.1f s of speech, decoding took %.2f s (RTF %.2f), " +
-                    "final text %d ms after release: %s".format(
-                        seconds,
-                        state.decodeNanos / 1e9,
-                        state.decodeNanos / 1e9 / seconds.coerceAtLeast(0.1),
-                        elapsedMs,
-                        text,
-                    ),
+                "asr %.1f s of speech, decoding took %.2f s (RTF %.2f), final text %.0f ms after release: %s".format(
+                    seconds,
+                    state.decodeNanos / 1e9,
+                    state.decodeNanos / 1e9 / seconds.coerceAtLeast(0.1),
+                    elapsedMs.toDouble(),
+                    text,
+                ),
             )
         }
 

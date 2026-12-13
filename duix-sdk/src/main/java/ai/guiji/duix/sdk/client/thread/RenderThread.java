@@ -126,11 +126,6 @@ public class RenderThread extends Thread {
                 }
                 scrfdncnn.initWenet(info.getWenetfn());
                 mModelInfo = info;
-                Logger.d("AVATAR-DIAG", "MotionRegions count=" + info.getMotionRegions().size());
-                for (ModelInfo.Region region : info.getMotionRegions()) {
-                    Logger.d("AVATAR-DIAG",
-                        "name=" + region.name + " frames=" + region.frames.size());
-                }
                 Logger.d("分辨率: " + mModelInfo.getWidth() + "x" + mModelInfo.getHeight());
                 rawBuffer = ByteBuffer.allocate(mModelInfo.getWidth() * mModelInfo.getHeight() * 3);
                 maskBuffer = ByteBuffer.allocate(mModelInfo.getWidth() * mModelInfo.getHeight() * 3);

@@ -72,7 +72,7 @@ class ChatClient(private val port: Int, private val apiKey: String, private val 
 
     private fun respond(user: JSONObject, turn: Int) {
         if (turn != generation) return
-        Diag.log("CHAT request: systemPromptChars=${systemPrompt.length}, historyMessages=${history.size}, empty=${systemPrompt.isBlank()}")
+        Diag.log("CHAT request: systemPromptChars=${systemPrompt.length}, historyMessages=${history.size}, empty=${systemPrompt.isBlank()}, yusufIdentity=${systemPrompt.contains(\"Kullanıcının adı Yusuf\")}")
         val messages = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt))
         history.forEach { messages.put(it) }
         messages.put(user)

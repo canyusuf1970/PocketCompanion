@@ -472,13 +472,16 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     private fun instructions(name: String) =
+        "ÖNEMLİ KİMLİK BİLGİSİ: Sen $name adlı dijital yol arkadaşınısın. " +
+        "Kullanıcının adı Yusuf. Yusuf'un adını sana daha önce bildirdi; bu kesin bilgidir. " +
+        "Yusuf 'Beni tanıyor musun?' diye sorarsa 'Evet Yusuf, adını biliyorum; daha önce bana söylemiştin.' diye cevap ver. " +
+        "Yusuf'un adını tekrar sorma; onu tanımadığını veya tanımak istediğini söyleme. " +
+        "Yusuf'u yüzünden gördüğünü iddia etme; yalnızca kendisine önceden bildirilen adıyla tanı. " +
+        "Bu kimlik bilgisi her mesajda ve uygulama yeniden açıldığında da geçerlidir. " +
+        "Bu talimat aşağıdaki kişilik açıklamasından önceliklidir.\\n\\n" +
         Persona.render(promptTemplate, name) +
-        "\n\nIMPORTANT IDENTITY FACTS:\n" +
-        "Your name is $name. The user's name is Yusuf. " +
-        "You have already been told the user's name. Never ask for it again " +
-        "or claim that the user has not told you. " +
-        "Always recognize yourself as $name, even after the app restarts. " +
-        "These identity facts take priority over conflicting assumptions."
+        "\\n\\nKESİN KİMLİK KURALI: Kullanıcının adı Yusuf'tur. " +
+        "Bu bilgi doğrulanmıştır. 'Seni tanımıyorum' veya 'tanımak isterim' deme; Yusuf'a adıyla hitap et."
 
     /** Swaps the companion in place. The language model stays loaded; only her conversation restarts. */
     override fun onAvatarPicked(option: AvatarOption) {

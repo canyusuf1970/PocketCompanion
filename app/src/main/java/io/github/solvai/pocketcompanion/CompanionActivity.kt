@@ -26,8 +26,6 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.text.Editable
 import android.text.TextWatcher
-import android.view.HapticFeedbackConstants
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -59,11 +57,9 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private var client: ChatClient? = null
     private var mic: MicRecorder? = null
     private var asr: StreamingAsr? = null
-    private var whisper: WhisperAsr? = null
     private var liveMode = false
     private var pendingLiveStart = false
     private var liveMicFailures = 0
-    private var asrFinishing = false
     private val player = LipSyncPlayer { duix }
     private lateinit var speech: SpeechQueue
     private lateinit var settings: SettingsSheet
@@ -79,7 +75,6 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     @Volatile private var responding = false
     @Volatile private var pendingSubtitles: List<SubtitleChunk>? = null
     private var ready = false
-    private var showingSend = false
     private var attachment: ByteArray? = null
     private var imageSide = MAX_IMAGE_SIDE
 
@@ -120,7 +115,6 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
     override fun onStop() {
         super.onStop()
-        asrFinishing = false
         pendingLiveStart = false
         if (liveMode) {
             stopLiveMode()
@@ -130,7 +124,6 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 recorder.stop()
             }
             asr?.cancel()
-            whisper?.cancel()
             setRecordingLook(false)
             endListening()
         }
@@ -146,7 +139,6 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             recorder.stop()
         }
         asr?.release()
-        whisper?.release()
         client?.shutdown()
         server?.stop()
         Thread {
@@ -301,25 +293,17 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         }
         binding.btnAttach.setOnClickListener { onAttachClicked() }
         binding.btnLive.setOnClickListener { toggleLiveMode() }
-        binding.btnAction.setOnTouchListener { button, event ->
-            if (!ready) return@setOnTouchListener true
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    button.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    if (showingSend) sendTypedMessage() else startTalking()
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> stopTalking()
-            }
-            true
-        }
+        binding.btnAction.setOnClickListener { if (ready) sendTypedMessage() }
+        updateActionIcon()
     }
 
     private fun updateActionIcon() {
         val canSend = binding.etMessage.text.toString().isNotBlank() || attachment != null
-        if (canSend == showingSend) return
-        showingSend = canSend
-        binding.btnAction.setImageResource(if (canSend) R.drawable.ic_send else R.drawable.ic_mic)
-        binding.btnAction.contentDescription = if (canSend) "Send" else "Hold to talk"
+        binding.btnAction.visibility = if (canSend) View.VISIBLE else View.GONE
+        if (canSend) {
+            binding.btnAction.setImageResource(R.drawable.ic_send)
+            binding.btnAction.contentDescription = "Send"
+        }
     }
 
     private fun prepare() {
@@ -336,9 +320,8 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             val projector = File(modelDir, PROJECTOR_FILE)
             val supertonicDir = File(getExternalFilesDir(null), "tts/$SUPERTONIC_NAME")
             val asrDir = File(getExternalFilesDir(null), "asr/$ASR_NAME")
-            val whisperDir = File(getExternalFilesDir(null), "asr/$WHISPER_NAME")
             val missing = listOf(model, projector) + SUPERTONIC_FILES.map { File(supertonicDir, it) } +
-                StreamingAsr.FILES.map { File(asrDir, it) } + WhisperAsr.FILES.map { File(whisperDir, it) }
+                StreamingAsr.FILES.map { File(asrDir, it) }
             if (missing.any { !it.exists() }) awaitDownloadConsent()
 
             download("Downloading her mind", MODEL_URL, model)
@@ -348,7 +331,6 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
             SUPERTONIC_FILES.forEach { download("Downloading her voice", "$SUPERTONIC_REPO/$it", File(supertonicDir, it)) }
             StreamingAsr.FILES.forEach { download("Downloading her ears", "$ASR_REPO/$it", File(asrDir, it)) }
-            WhisperAsr.FILES.forEach { download("Downloading push-to-talk model", "$WHISPER_REPO/$it", File(whisperDir, it)) }
 
             // The language model loads in its own process, alongside everything below.
             val llama = LlamaServer(this, model, projector).also { server = it }
@@ -367,8 +349,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             }
             val asrStart = System.currentTimeMillis()
             asr = StreamingAsr(asrDir, ASR_THREADS)
-            whisper = WhisperAsr(whisperDir, WHISPER_THREADS)
-            Diag.log("SEDA + Whisper recognizers loaded in ${System.currentTimeMillis() - asrStart} ms")
+            Diag.log("SEDA live recognizer loaded in ${System.currentTimeMillis() - asrStart} ms")
 
             showSetup("Gathering her thoughts", -1)
             llama.awaitHealthy()
@@ -771,7 +752,6 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     private fun toggleLiveMode() {
-        if (asrFinishing) return
         if (liveMode) {
             stopLiveMode()
             return
@@ -835,38 +815,6 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         Diag.log("live listening requested")
     }
 
-    private fun startTalking() {
-        if (asrFinishing) return
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC)
-            return
-        }
-        val recognizer = whisper ?: return
-        if (client == null) return
-        beginListening()
-        recognizer.start()
-        startWhisperMicCapture(recognizer)
-    }
-
-    private fun startWhisperMicCapture(recognizer: WhisperAsr) {
-        val recorder = MicRecorder(WhisperAsr.SAMPLE_RATE) { recognizer.accept(it) }
-        mic = recorder
-        val started = recorder.start {
-            ui.post { handleUnexpectedWhisperMicStop(recorder, recognizer) }
-        }
-        if (!started) handleUnexpectedWhisperMicStop(recorder, recognizer)
-    }
-
-    private fun handleUnexpectedWhisperMicStop(recorder: MicRecorder, recognizer: WhisperAsr) {
-        if (mic !== recorder) return
-        mic = null
-        recognizer.cancel()
-        Diag.log("WHISPER MIC session lost")
-        setRecordingLook(false)
-        endListening()
-        Toast.makeText(this, "Microphone stopped. Please try again.", Toast.LENGTH_LONG).show()
-    }
-
     private fun startMicCapture(recognizer: StreamingAsr) {
         val recorder = MicRecorder(StreamingAsr.SAMPLE_RATE) { recognizer.accept(it) }
         mic = recorder
@@ -894,24 +842,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 Toast.makeText(this, "Microphone stopped. Please try again.", Toast.LENGTH_LONG).show()
             }
         } else {
-            setRecordingLook(false)
-            endListening()
-            Toast.makeText(this, "Microphone stopped. Please try again.", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun stopTalking() {
-        val recorder = mic ?: return
-        mic = null
-        setRecordingLook(false)
-        if (recorder.stop() >= MIN_SPEECH_SECONDS) {
-            asrFinishing = true
-            whisper?.finish { text -> runOnUiThread { onHeard(text) } }
-        } else {
-            asrFinishing = false
-            whisper?.cancel()
-            endListening()
-            Toast.makeText(this, "Hold the button while you speak", Toast.LENGTH_SHORT).show()
+            stopLiveMode()
         }
     }
 
@@ -940,7 +871,6 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
     override fun onHeard(text: String) {
         runOnUiThread {
-            asrFinishing = false
             if (liveMode) {
                 val recorder = mic
                 mic = null
@@ -957,13 +887,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 }
                 return@runOnUiThread
             }
-            if (mic != null) return@runOnUiThread
-            if (text.isBlank()) {
-                endListening()
-                Toast.makeText(this, "Sorry, I didn't catch that", Toast.LENGTH_SHORT).show()
-            } else {
-                sendMessage(text, "push_to_talk")
-            }
+            Diag.log("LIVE ASR result ignored because LIVE mode is off")
         }
     }
 
@@ -984,13 +908,6 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         }
         runOnUiThread { setRecordingLook(false) }
         recognizer.finish()
-    }
-
-    private fun setRecordingLook(recording: Boolean) {
-        binding.btnAction.setBackgroundResource(if (recording) R.drawable.bg_action_recording else R.drawable.bg_action)
-        binding.btnAction.imageTintList = ContextCompat.getColorStateList(this, if (recording) android.R.color.white else R.color.ink)
-        val scale = if (recording) 1.14f else 1f
-        binding.btnAction.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
     }
 
     private fun interruptIfSpeaking() {
@@ -1125,13 +1042,11 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         const val GL_CONTEXT_VERSION = 2
         const val REQUEST_MIC = 1
         const val REQUEST_IMAGE = 2
-        const val MIN_SPEECH_SECONDS = 0.4 // shorter is an accidental tap
         const val MAX_IMAGE_SIDE = 512
         const val MIN_RECOMMENDED_RAM = 7_000_000_000L
         const val CAPTION_LINGER_MS = 5_000L
         const val TTS_THREADS = 4 // measured best; 6 and 8 are slower on this 4+4 core CPU
         const val ASR_THREADS = 1 // SEDA balanced is tuned for one CPU thread
-        const val WHISPER_THREADS = 4
         const val AVATAR_RELEASE_TIMEOUT_MS = 8_000L
         const val PREF_AVATAR = "avatar"
         const val PREF_VOICE = "voice"
@@ -1157,9 +1072,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         // SEDA v0.2 Turkish streaming ASR, balanced 1.28 s chunks with language-model rescoring.
         const val ASR_NAME = "seda-v0.2-balanced"
         const val ASR_REPO = "https://huggingface.co/atasoglu/seda-v0.2/resolve/main"
-        const val WHISPER_NAME = "sherpa-onnx-whisper-small-int8"
-        const val WHISPER_REPO = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main"
 
-        const val FIRST_DOWNLOAD_GB = 6 // Includes Gemma, vision, SEDA, Whisper Small int8, and Supertonic
+        const val FIRST_DOWNLOAD_GB = 5 // Includes Gemma, vision, SEDA, and Supertonic
     }
 }

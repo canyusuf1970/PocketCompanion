@@ -59,6 +59,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private var client: ChatClient? = null
     private var mic: MicRecorder? = null
     private var asr: StreamingAsr? = null
+    private var whisper: WhisperAsr? = null
     private var liveMode = false
     private var pendingLiveStart = false
     private var liveMicFailures = 0
@@ -129,6 +130,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 recorder.stop()
             }
             asr?.cancel()
+            whisper?.cancel()
             setRecordingLook(false)
             endListening()
         }
@@ -144,6 +146,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             recorder.stop()
         }
         asr?.release()
+        whisper?.release()
         client?.shutdown()
         server?.stop()
         Thread {
@@ -333,8 +336,9 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             val projector = File(modelDir, PROJECTOR_FILE)
             val supertonicDir = File(getExternalFilesDir(null), "tts/$SUPERTONIC_NAME")
             val asrDir = File(getExternalFilesDir(null), "asr/$ASR_NAME")
+            val whisperDir = File(getExternalFilesDir(null), "asr/$WHISPER_NAME")
             val missing = listOf(model, projector) + SUPERTONIC_FILES.map { File(supertonicDir, it) } +
-                StreamingAsr.FILES.map { File(asrDir, it) }
+                StreamingAsr.FILES.map { File(asrDir, it) } + WhisperAsr.FILES.map { File(whisperDir, it) }
             if (missing.any { !it.exists() }) awaitDownloadConsent()
 
             download("Downloading her mind", MODEL_URL, model)
@@ -344,6 +348,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
             SUPERTONIC_FILES.forEach { download("Downloading her voice", "$SUPERTONIC_REPO/$it", File(supertonicDir, it)) }
             StreamingAsr.FILES.forEach { download("Downloading her ears", "$ASR_REPO/$it", File(asrDir, it)) }
+            WhisperAsr.FILES.forEach { download("Downloading push-to-talk model", "$WHISPER_REPO/$it", File(whisperDir, it)) }
 
             // The language model loads in its own process, alongside everything below.
             val llama = LlamaServer(this, model, projector).also { server = it }
@@ -362,7 +367,8 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             }
             val asrStart = System.currentTimeMillis()
             asr = StreamingAsr(asrDir, ASR_THREADS)
-            Diag.log("speech recognizer loaded in ${System.currentTimeMillis() - asrStart} ms")
+            whisper = WhisperAsr(whisperDir, WHISPER_THREADS)
+            Diag.log("SEDA + Whisper recognizers loaded in ${System.currentTimeMillis() - asrStart} ms")
 
             showSetup("Gathering her thoughts", -1)
             llama.awaitHealthy()
@@ -835,11 +841,30 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC)
             return
         }
-        val recognizer = asr ?: return
+        val recognizer = whisper ?: return
         if (client == null) return
         beginListening()
-        recognizer.start(this)
-        startMicCapture(recognizer)
+        recognizer.start()
+        startWhisperMicCapture(recognizer)
+    }
+
+    private fun startWhisperMicCapture(recognizer: WhisperAsr) {
+        val recorder = MicRecorder(WhisperAsr.SAMPLE_RATE) { recognizer.accept(it) }
+        mic = recorder
+        val started = recorder.start {
+            ui.post { handleUnexpectedWhisperMicStop(recorder, recognizer) }
+        }
+        if (!started) handleUnexpectedWhisperMicStop(recorder, recognizer)
+    }
+
+    private fun handleUnexpectedWhisperMicStop(recorder: MicRecorder, recognizer: WhisperAsr) {
+        if (mic !== recorder) return
+        mic = null
+        recognizer.cancel()
+        Diag.log("WHISPER MIC session lost")
+        setRecordingLook(false)
+        endListening()
+        Toast.makeText(this, "Microphone stopped. Please try again.", Toast.LENGTH_LONG).show()
     }
 
     private fun startMicCapture(recognizer: StreamingAsr) {
@@ -881,10 +906,10 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         setRecordingLook(false)
         if (recorder.stop() >= MIN_SPEECH_SECONDS) {
             asrFinishing = true
-            asr?.finish()
+            whisper?.finish { text -> runOnUiThread { onHeard(text) } }
         } else {
             asrFinishing = false
-            asr?.cancel()
+            whisper?.cancel()
             endListening()
             Toast.makeText(this, "Hold the button while you speak", Toast.LENGTH_SHORT).show()
         }
@@ -1106,6 +1131,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         const val CAPTION_LINGER_MS = 5_000L
         const val TTS_THREADS = 4 // measured best; 6 and 8 are slower on this 4+4 core CPU
         const val ASR_THREADS = 1 // SEDA balanced is tuned for one CPU thread
+        const val WHISPER_THREADS = 4
         const val AVATAR_RELEASE_TIMEOUT_MS = 8_000L
         const val PREF_AVATAR = "avatar"
         const val PREF_VOICE = "voice"
@@ -1131,6 +1157,8 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         // SEDA v0.2 Turkish streaming ASR, balanced 1.28 s chunks with language-model rescoring.
         const val ASR_NAME = "seda-v0.2-balanced"
         const val ASR_REPO = "https://huggingface.co/atasoglu/seda-v0.2/resolve/main"
+        const val WHISPER_NAME = "sherpa-onnx-whisper-small-int8"
+        const val WHISPER_REPO = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main"
 
         const val FIRST_DOWNLOAD_GB = 5 // Gemma 3.4 GB, vision 0.6 GB, speech recognition 0.7 GB, voice 0.3 GB
     }

@@ -42,9 +42,10 @@ class StreamingAsr(dir: File, threads: Int) {
             ),
             decodingMethod = "modified_beam_search",
             maxActivePaths = 4,
-            // SEDA no-VAD endpoint rules
+            // Avoid ending on short stretches of silence before the user speaks.
+            // Once speech is detected, keep the shorter 1.2 s endpoint for natural turn-taking.
             endpointConfig = EndpointConfig(
-                rule1 = EndpointRule(false, 2.4f, 0.0f),
+                rule1 = EndpointRule(false, 8.0f, 0.0f),
                 rule2 = EndpointRule(true, 1.2f, 0.0f),
                 rule3 = EndpointRule(false, 0.0f, 20.0f),
             ),

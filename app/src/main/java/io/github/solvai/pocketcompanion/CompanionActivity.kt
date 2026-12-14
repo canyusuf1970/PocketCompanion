@@ -478,9 +478,9 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         "Yusuf'un adını tekrar sorma; onu tanımadığını veya tanımak istediğini söyleme. " +
         "Yusuf'u yüzünden gördüğünü iddia etme; yalnızca kendisine önceden bildirilen adıyla tanı. " +
         "Bu kimlik bilgisi her mesajda ve uygulama yeniden açıldığında da geçerlidir. " +
-        "Bu talimat aşağıdaki kişilik açıklamasından önceliklidir.\\n\\n" +
+        "Bu talimat aşağıdaki kişilik açıklamasından önceliklidir.\n\n" +
         Persona.render(promptTemplate, name) +
-        "\\n\\nKESİN KİMLİK KURALI: Kullanıcının adı Yusuf'tur. " +
+        "\n\nKESİN KİMLİK KURALI: Kullanıcının adı Yusuf'tur. " +
         "Bu bilgi doğrulanmıştır. 'Seni tanımıyorum' veya 'tanımak isterim' deme; Yusuf'a adıyla hitap et."
 
     /** Swaps the companion in place. The language model stays loaded; only her conversation restarts. */

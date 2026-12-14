@@ -893,7 +893,6 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             recognizer.accept(FloatArray(piece.size) { piece[it] / 32768f })
             Thread.sleep(100)
         }
-        runOnUiThread { setRecordingLook(false) }
         recognizer.finish()
     }
 

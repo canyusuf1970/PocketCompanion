@@ -164,6 +164,8 @@ class StreamingAsr(dir: File, threads: Int) {
             FloatArray((SAMPLE_RATE * TAIL_PADDING_SECONDS).toInt()),
             SAMPLE_RATE,
         )
+        // Match SEDA: decode tail padding before inputFinished().
+        decodeReady(state, current)
         current.inputFinished()
         decodeReady(state, current)
 

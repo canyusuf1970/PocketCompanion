@@ -62,6 +62,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private var liveMode = false
     private var pendingLiveStart = false
     private var liveMicFailures = 0
+    private var asrFinishing = false
     private val player = LipSyncPlayer { duix }
     private lateinit var speech: SpeechQueue
     private lateinit var settings: SettingsSheet
@@ -118,6 +119,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
     override fun onStop() {
         super.onStop()
+        asrFinishing = false
         pendingLiveStart = false
         if (liveMode) {
             stopLiveMode()
@@ -763,6 +765,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     private fun toggleLiveMode() {
+        if (asrFinishing) return
         if (liveMode) {
             stopLiveMode()
             return
@@ -794,6 +797,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
     private fun stopLiveMode() {
         pendingLiveStart = false
+        asrFinishing = false
         liveMode = false
         mic?.let { recorder ->
             mic = null
@@ -826,6 +830,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     private fun startTalking() {
+        if (asrFinishing) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC)
             return
@@ -875,8 +880,10 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         mic = null
         setRecordingLook(false)
         if (recorder.stop() >= MIN_SPEECH_SECONDS) {
+            asrFinishing = true
             asr?.finish()
         } else {
+            asrFinishing = false
             asr?.cancel()
             endListening()
             Toast.makeText(this, "Hold the button while you speak", Toast.LENGTH_SHORT).show()
@@ -908,6 +915,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
     override fun onHeard(text: String) {
         runOnUiThread {
+            asrFinishing = false
             if (liveMode) {
                 val recorder = mic
                 mic = null

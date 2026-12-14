@@ -433,23 +433,59 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             Toast.makeText(this, "Henüz tanılama kaydı bulunamadı", Toast.LENGTH_LONG).show()
             return
         }
+
         runCatching {
-            val uri = FileProvider.getUriForFile(
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "pocketdiag-${System.currentTimeMillis()}.log")
+                put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                put(
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/PocketCompanion"
+                )
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+
+            val uri = contentResolver.insert(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                values
+            ) ?: error("İndirilenler klasörüne kayıt oluşturulamadı")
+
+            try {
+                contentResolver.openOutputStream(uri)?.use { output ->
+                    file.inputStream().use { input -> input.copyTo(output) }
+                } ?: error("Kayıt dosyası açılamadı")
+
+                val completed = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                contentResolver.update(uri, completed, null, null)
+            } catch (e: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw e
+            }
+
+            Toast.makeText(
+                this,
+                "Tanılama kaydı İndirilenler/PocketCompanion klasörüne kaydedildi",
+                Toast.LENGTH_LONG
+            ).show()
+
+            val shareUri = FileProvider.getUriForFile(
                 this,
                 "${BuildConfig.APPLICATION_ID}.fileprovider",
-                file,
+                file
             )
             val share = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_STREAM, shareUri)
                 putExtra(Intent.EXTRA_SUBJECT, "PocketCompanion tanılama kaydı")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(Intent.createChooser(share, "Tanılama kaydını paylaş"))
         }.onFailure {
-            Diag.log("DIAGNOSTICS SHARE FAILED: ${it.stackTraceToString()}")
+            Diag.log("DIAGNOSTICS EXPORT/SHARE FAILED: ${it.stackTraceToString()}")
             android.app.AlertDialog.Builder(this)
-                .setTitle("Paylaşım hatası")
+                .setTitle("Tanılama kaydı hatası")
                 .setMessage(it.toString())
                 .setPositiveButton("Tamam", null)
                 .show()

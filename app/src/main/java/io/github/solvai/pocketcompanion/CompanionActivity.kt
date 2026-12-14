@@ -177,7 +177,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             val (bitmap, jpeg) = decodeForModel(ImageDecoder.createSource(File(path)))
             showAttachment(bitmap, jpeg)
         }
-        intent.getStringExtra("say")?.let { if (client != null) sendMessage(it) }
+        intent.getStringExtra("say")?.let { if (client != null) sendMessage(it, "intent") }
         if (intent.hasExtra("recordAudio")) {
             DemoAudio.dir = if (intent.getBooleanExtra("recordAudio", false)) File(getExternalFilesDir(null), "demo") else null
         }
@@ -679,10 +679,10 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         val text = binding.etMessage.text.toString().trim()
         if (text.isEmpty() && attachment == null) return
         binding.etMessage.setText("")
-        sendMessage(text)
+        sendMessage(text, "typed")
     }
 
-    private fun sendMessage(text: String) {
+    private fun sendMessage(text: String, source: String) {
         val image = attachment
         clearAttachment()
         interruptIfSpeaking()
@@ -692,6 +692,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             else -> "Photo · $text"
         }
         beginExchange(label)
+        Diag.log("SEND source=$source image=${image != null} chars=${text.length}")
         client?.sendText(text, image)
     }
 
@@ -919,7 +920,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 } else {
                     liveMicFailures = 0
                     Diag.log("live user said: $text")
-                    sendMessage(text)
+                    sendMessage(text, "live_asr")
                 }
                 return@runOnUiThread
             }
@@ -928,7 +929,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 endListening()
                 Toast.makeText(this, "Sorry, I didn't catch that", Toast.LENGTH_SHORT).show()
             } else {
-                sendMessage(text)
+                sendMessage(text, "push_to_talk")
             }
         }
     }

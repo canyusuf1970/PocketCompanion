@@ -169,19 +169,13 @@ class StreamingAsr(dir: File, threads: Int) {
 
         val finalText = textOf(current)
         val savedText = state.lastNonBlankText
-        val rejectShortFallback = finalText.isBlank() &&
-            savedText.isNotBlank() &&
-            savedText.none { it.isWhitespace() } &&
-            savedText.length <= 4
-        val text = when {
-            finalText.isNotBlank() -> finalText
-            rejectShortFallback -> ""
-            else -> savedText
-        }
+        // Preserve valid short utterances when the final result is blank.
+        val usedFallback = finalText.isBlank() && savedText.isNotBlank()
+        val text = if (finalText.isNotBlank()) finalText else savedText
 
         Diag.log(
-            "ASR FALLBACK: finalBlank=${finalText.isBlank()}, " +
-                "saved='$savedText', rejectedShort=$rejectShortFallback, used='$text'",
+            "ASR FINAL: final='$finalText', saved='$savedText', " +
+                "usedFallback=$usedFallback, used='$text'",
         )
 
         val seconds = state.audioSamples.toDouble() / SAMPLE_RATE

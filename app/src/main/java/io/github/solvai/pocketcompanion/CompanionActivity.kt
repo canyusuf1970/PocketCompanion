@@ -1160,6 +1160,6 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         const val WHISPER_NAME = "sherpa-onnx-whisper-small-int8"
         const val WHISPER_REPO = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main"
 
-        const val FIRST_DOWNLOAD_GB = 5 // Gemma 3.4 GB, vision 0.6 GB, speech recognition 0.7 GB, voice 0.3 GB
+        const val FIRST_DOWNLOAD_GB = 6 // Includes Gemma, vision, SEDA, Whisper Small int8, and Supertonic
     }
 }

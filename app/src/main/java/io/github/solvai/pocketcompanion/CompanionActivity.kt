@@ -797,7 +797,8 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     private fun startLiveListening() {
-        if (!liveMode || mic != null || responding) return
+        // Never listen to the microphone while the avatar is still speaking.
+        if (!liveMode || mic != null || responding || !speech.isIdle) return
         val recognizer = asr ?: return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) {

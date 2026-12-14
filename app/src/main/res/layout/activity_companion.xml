@@ -147,8 +147,8 @@
                 android:layout_height="44dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/bg_action"
-                android:contentDescription="Hold to talk"
-                android:src="@drawable/ic_mic"
+                android:contentDescription="Send"
+                android:src="@drawable/ic_send"
                 app:tint="@color/ink" />
         </LinearLayout>
     </LinearLayout>

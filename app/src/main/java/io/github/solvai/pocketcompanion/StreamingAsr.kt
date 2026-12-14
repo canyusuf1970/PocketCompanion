@@ -11,6 +11,7 @@ import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * On-device Turkish streaming speech recognition (SEDA v0.2, through sherpa-onnx).
@@ -41,10 +42,11 @@ class StreamingAsr(dir: File, threads: Int) {
             ),
             decodingMethod = "modified_beam_search",
             maxActivePaths = 4,
+            // SEDA no-VAD endpoint rules
             endpointConfig = EndpointConfig(
-                rule1 = EndpointRule(false, 2.5f, 0.0f),
-                rule2 = EndpointRule(false, 2.5f, 0.0f),
-                rule3 = EndpointRule(true, 2.5f, 0.0f),
+                rule1 = EndpointRule(false, 2.4f, 0.0f),
+                rule2 = EndpointRule(true, 1.2f, 0.0f),
+                rule3 = EndpointRule(false, 0.0f, 20.0f),
             ),
             enableEndpoint = true,
         ),
@@ -59,9 +61,15 @@ class StreamingAsr(dir: File, threads: Int) {
         var lastNonBlankText = ""
         var audioSamples = 0L
         var decodeNanos = 0L
+        var processingNanos = 0L
+        var queueWaitNanos = 0L
+        var maxQueueWaitNanos = 0L
+        @Volatile var maxQueueDepth = 0
+        var processedChunks = 0
     }
 
     private val worker = Executors.newSingleThreadExecutor()
+    private val pendingAudioChunks = AtomicInteger(0)
     private var stream: OnlineStream? = null
     @Volatile private var activeSession: Session? = null
     private var nextSessionId = 0
@@ -86,14 +94,38 @@ class StreamingAsr(dir: File, threads: Int) {
 
     fun accept(samples: FloatArray) {
         val state = activeSession ?: return
+        val enqueuedAt = System.nanoTime()
+        val depth = pendingAudioChunks.incrementAndGet()
+        if (depth > state.maxQueueDepth) state.maxQueueDepth = depth
 
         worker.execute {
+            pendingAudioChunks.decrementAndGet()
             if (activeSession !== state) return@execute
             val current = stream ?: return@execute
 
+            val wait = System.nanoTime() - enqueuedAt
+            state.queueWaitNanos += wait
+            if (wait > state.maxQueueWaitNanos) state.maxQueueWaitNanos = wait
+
+            val started = System.nanoTime()
             current.acceptWaveform(samples, SAMPLE_RATE)
             state.audioSamples += samples.size
             decodeReady(state, current)
+            state.processingNanos += System.nanoTime() - started
+            state.processedChunks++
+
+            if (state.processedChunks % 20 == 0) {
+                val n = state.processedChunks.toDouble()
+                Diag.log(
+                    "ASR QUEUE session=${state.id} chunks=${state.processedChunks} " +
+                        "pending=${pendingAudioChunks.get()} maxPending=${state.maxQueueDepth} " +
+                        "avgWaitMs=%.1f maxWaitMs=%.1f avgProcessMs=%.1f".format(
+                            state.queueWaitNanos / n / 1e6,
+                            state.maxQueueWaitNanos / 1e6,
+                            state.processingNanos / n / 1e6,
+                        ),
+                )
+            }
 
             val text = textOf(current)
             if (text != state.lastText) {
@@ -154,6 +186,17 @@ class StreamingAsr(dir: File, threads: Int) {
 
         val seconds = state.audioSamples.toDouble() / SAMPLE_RATE
         val elapsedMs = (System.nanoTime() - requestedAt) / 1_000_000
+
+        val n = state.processedChunks.toDouble().coerceAtLeast(1.0)
+        Diag.log(
+            "ASR QUEUE FINAL session=${state.id} chunks=${state.processedChunks} " +
+                "pending=${pendingAudioChunks.get()} maxPending=${state.maxQueueDepth} " +
+                "avgWaitMs=%.1f maxWaitMs=%.1f avgProcessMs=%.1f".format(
+                    state.queueWaitNanos / n / 1e6,
+                    state.maxQueueWaitNanos / 1e6,
+                    state.processingNanos / n / 1e6,
+                ),
+        )
 
         if (live) {
             Diag.log(

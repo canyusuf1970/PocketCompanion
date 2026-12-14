@@ -124,7 +124,6 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 recorder.stop()
             }
             asr?.cancel()
-            setRecordingLook(false)
             endListening()
         }
     }
@@ -783,13 +782,13 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
     private fun stopLiveMode() {
         pendingLiveStart = false
-        asrFinishing = false
         liveMode = false
         mic?.let { recorder ->
             mic = null
             recorder.stop()
         }
         asr?.cancel()
+        setRecordingLook(false)
         binding.btnLive.text = "LIVE"
         binding.btnLive.contentDescription = "Start live conversation"
         binding.btnLive.setBackgroundResource(R.drawable.bg_action)

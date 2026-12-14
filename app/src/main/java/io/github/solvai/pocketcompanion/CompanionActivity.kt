@@ -788,7 +788,6 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             recorder.stop()
         }
         asr?.cancel()
-        setRecordingLook(false)
         binding.btnLive.text = "LIVE"
         binding.btnLive.contentDescription = "Start live conversation"
         binding.btnLive.setBackgroundResource(R.drawable.bg_action)
@@ -845,16 +844,6 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         }
     }
 
-    private fun beginListening() {
-        interruptIfSpeaking()
-        setRecordingLook(true)
-        showStatus("Listening")
-        ui.removeCallbacks(fadeCaptions)
-        binding.tvUser.text = ""
-        binding.tvUser.visibility = View.GONE
-        setCaptionsVisible(true)
-    }
-
     private fun endListening() {
         showStatus(null)
         setCaptionsVisible(false)
@@ -898,7 +887,6 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         DemoAudio.userSpoke(System.currentTimeMillis(), pcm)
         val shorts = ShortArray(pcm.size / 2).also { ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it) }
         val step = SpeechVoice.AVATAR_RATE / 10
-        runOnUiThread { beginListening() }
         recognizer.start(this)
         for (from in shorts.indices step step) {
             val piece = shorts.copyOfRange(from, minOf(from + step, shorts.size))

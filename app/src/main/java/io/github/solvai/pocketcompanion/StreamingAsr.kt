@@ -58,6 +58,9 @@ class StreamingAsr(dir: File, threads: Int) {
         val listener: Listener,
         val autoEndpoint: Boolean,
     ) {
+        // Serializes audio enqueueing with endpoint finalization.
+        val queueLock = Any()
+        @Volatile var endpointRequested = false
         var lastText = ""
         var lastNonBlankText = ""
         var audioSamples = 0L
@@ -95,11 +98,13 @@ class StreamingAsr(dir: File, threads: Int) {
 
     fun accept(samples: FloatArray) {
         val state = activeSession ?: return
-        val enqueuedAt = System.nanoTime()
-        val depth = pendingAudioChunks.incrementAndGet()
-        if (depth > state.maxQueueDepth) state.maxQueueDepth = depth
+        synchronized(state.queueLock) {
+            if (activeSession !== state || state.endpointRequested) return
+            val enqueuedAt = System.nanoTime()
+            val depth = pendingAudioChunks.incrementAndGet()
+            if (depth > state.maxQueueDepth) state.maxQueueDepth = depth
 
-        worker.execute {
+            worker.execute {
             pendingAudioChunks.decrementAndGet()
             if (activeSession !== state) return@execute
             val current = stream ?: return@execute
@@ -137,7 +142,22 @@ class StreamingAsr(dir: File, threads: Int) {
             }
 
             if (state.autoEndpoint && recognizer.isEndpoint(current)) {
-                finishSession(state, current, live = true)
+                // Queue finalization behind all audio chunks already accepted.
+                // The lock prevents a concurrent accept() from landing after it.
+                synchronized(state.queueLock) {
+                    if (activeSession === state && !state.endpointRequested) {
+                        state.endpointRequested = true
+                        worker.execute {
+                            if (activeSession === state) {
+                                val endpointStream = stream
+                                if (endpointStream != null) {
+                                    finishSession(state, endpointStream, live = true)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             }
         }
     }

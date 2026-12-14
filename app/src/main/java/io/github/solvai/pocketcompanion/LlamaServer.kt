@@ -63,7 +63,15 @@ class LlamaServer(private val context: Context, private val model: File, private
             } catch (e: IOException) {
                 false
             }
-            if (healthy) return
+            if (healthy) {
+                Diag.log("LLAMA SERVER STARTUP LOG:")
+                if (logFile.exists()) {
+                    logFile.readLines().takeLast(100).forEach { Diag.log(it) }
+                } else {
+                    Diag.log("llama-server.log missing")
+                }
+                return
+            }
             Thread.sleep(1_000)
         }
         throw IOException("The language model took too long to load: ${lastLogLines()}")

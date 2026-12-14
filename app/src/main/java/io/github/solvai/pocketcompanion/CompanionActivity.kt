@@ -471,7 +471,14 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         Toast.makeText(this, "Saved. ${avatar.name} starts fresh with these instructions.", Toast.LENGTH_SHORT).show()
     }
 
-    private fun instructions(name: String) = Persona.render(promptTemplate, name)
+    private fun instructions(name: String) =
+        Persona.render(promptTemplate, name) +
+        "\n\nIMPORTANT IDENTITY FACTS:\n" +
+        "Your name is $name. The user's name is Yusuf. " +
+        "You have already been told the user's name. Never ask for it again " +
+        "or claim that the user has not told you. " +
+        "Always recognize yourself as $name, even after the app restarts. " +
+        "These identity facts take priority over conflicting assumptions."
 
     /** Swaps the companion in place. The language model stays loaded; only her conversation restarts. */
     override fun onAvatarPicked(option: AvatarOption) {

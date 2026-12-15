@@ -42,14 +42,20 @@ class ChatClient(private val port: Int, private val apiKey: String, private val 
         }
     }
 
-    fun sendText(text: String, imageJpeg: ByteArray?) {
+    fun sendText(text: String, imageJpeg: ByteArray?, source: String = "typed") {
+        val sourceNote = when (source) {
+            "live_asr" -> "[MESAJ BİÇİMİ: Yusuf bu mesajı canlı konuşma modunda mikrofonla söyledi. Telefon konuşmasını yazıya çevirdi; sen bu yazıya cevap veriyorsun.]\n"
+            "typed" -> "[MESAJ BİÇİMİ: Yusuf bu mesajı klavyeyle yazarak gönderdi.]\n"
+            else -> "[MESAJ BİÇİMİ: Bu mesaj uygulama içinden metin olarak iletildi.]\n"
+        }
+        val messageText = sourceNote + text
         val content: Any = if (imageJpeg == null) {
-            text
+            messageText
         } else {
             val image = JSONObject().put("url", "data:image/jpeg;base64," + Base64.encodeToString(imageJpeg, Base64.NO_WRAP))
             JSONArray()
                 .put(JSONObject().put("type", "image_url").put("image_url", image))
-                .put(JSONObject().put("type", "text").put("text", text.ifBlank { PHOTO_ONLY_TEXT }))
+                .put(JSONObject().put("type", "text").put("text", messageText.ifBlank { PHOTO_ONLY_TEXT }))
         }
         send(JSONObject().put("role", "user").put("content", content))
     }

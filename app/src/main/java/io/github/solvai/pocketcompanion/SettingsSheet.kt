@@ -104,7 +104,7 @@ Diag.log("SETTINGS state setup=${binding.setupPanel.visibility} sheet=${binding.
         built = true
         val content = binding.settingsContent
         content.addView(sectionLabel("Companion"))
-        // Keep diagnostics copy action near the top so it is easy to find.
+        // Keep diagnostics copy action near the top so it is easy to find without scrolling.
         content.addView(shareDiagnosticsButton())
         content.addView(avatarGrid())
         Catalog.voices.groupBy { it.language }.forEach { (language, voices) ->

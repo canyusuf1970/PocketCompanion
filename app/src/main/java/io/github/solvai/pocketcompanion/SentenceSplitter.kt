@@ -1,44 +1,61 @@
 package io.github.solvai.pocketcompanion
 
-/** Cuts streaming text into sentences, so each can be spoken as soon as it is complete. */
+/** Cuts streaming text into speakable clauses and complete sentences. */
 class SentenceSplitter {
 
     private val pending = StringBuilder()
 
-    fun add(delta: String): List<String> {
+    /** True when this add() call released the opening clause before sentence end. */
+    var splitEarlyClause: Boolean = false
+        private set
+
+    fun add(delta: String, splitOpeningClause: Boolean = false): List<String> {
+        splitEarlyClause = false
         pending.append(delta)
         val sentences = ArrayList<String>()
         var start = 0
         var i = 0
+
         while (i < pending.length - 1) {
             val endsSentence = pending[i] in TERMINATORS && pending[i + 1].isWhitespace()
+            val endsClause = splitOpeningClause && !splitEarlyClause &&
+                pending[i] == ',' && pending[i + 1].isWhitespace()
+
             if (endsSentence && pending.substring(start, i + 1).trim().length >= MIN_LENGTH) {
                 sentences.add(pending.substring(start, i + 1).trim())
                 start = i + 1
+            } else if (endsClause &&
+                pending.substring(start, i + 1).trim().length >= EARLY_CLAUSE_MIN
+            ) {
+                // Release only the first sufficiently long clause of a response.
+                // The remainder stays buffered until a natural sentence boundary.
+                sentences.add(pending.substring(start, i + 1).trim())
+                start = i + 1
+                splitEarlyClause = true
             }
             i++
         }
+
         pending.delete(0, start)
         return sentences
     }
 
     /** Returns whatever is left at the end of a response. */
     fun flush(): String? {
+        splitEarlyClause = false
         val rest = pending.toString().trim()
         pending.setLength(0)
         return rest.ifEmpty { null }
     }
 
     companion object {
-        private const val TERMINATORS = ".!?…\n"
-        private const val MIN_LENGTH = 12 // keeps "Dr." or a lone "Oh!" attached to the following words
+        private const val TERMINATORS = ".!?…\\n"
+        private const val MIN_LENGTH = 12
+        private const val EARLY_CLAUSE_MIN = 32
         private const val QUICK_START_MAX = 45
         private const val QUICK_START_MIN = 15
 
-        /**
-         * Splits a long opening sentence at a comma. Speech starts once the first piece is
-         * synthesized, and a long first sentence measured about 7 s of silence on the test phone.
-         */
+        /** Fallback for a long opening sentence whose comma arrived with its final delta. */
         fun quickStart(sentences: List<String>): List<String> {
             val first = sentences.firstOrNull() ?: return sentences
             if (first.length <= QUICK_START_MAX) return sentences

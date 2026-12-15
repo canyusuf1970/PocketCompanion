@@ -50,7 +50,7 @@ class SentenceSplitter {
     }
 
     companion object {
-        private const val TERMINATORS = ".!?…\\n"
+        private const val TERMINATORS = ".!?…\n"
         private const val MIN_LENGTH = 12
         private const val EARLY_CLAUSE_MIN = 32
         private const val EARLY_TAIL_MIN = 15

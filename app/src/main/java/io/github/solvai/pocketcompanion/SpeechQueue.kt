@@ -53,10 +53,13 @@ class SpeechQueue(
     }
 
     fun addText(delta: String) {
-        val complete = splitter.add(delta)
+        val complete = splitter.add(delta, splitOpeningClause = quickStartPending)
         if (complete.isEmpty()) return
 
-        val ready = if (quickStartPending) {
+        val ready = if (splitter.splitEarlyClause) {
+            quickStartPending = false
+            complete
+        } else if (quickStartPending) {
             quickStartPending = false
             SentenceSplitter.quickStart(complete)
         } else {

@@ -202,7 +202,15 @@ Diag.log("SETTINGS state setup=${binding.setupPanel.visibility} sheet=${binding.
             setTextColor(0xB3FFFFFF.toInt())
             setPadding(dp(16), dp(12), dp(16), dp(12))
             isClickable = true
-            setOnClickListener { promptField.setText(Persona.DEFAULT) }
+            setOnClickListener {
+                // Reset is an action, not just an edit: persist the default and restart the chat now.
+                savedPrompt = Persona.DEFAULT
+                promptField.setText(Persona.DEFAULT)
+                promptField.clearFocus()
+                hideKeyboard()
+                updatePromptButtons()
+                listener.onPromptSaved(Persona.DEFAULT)
+            }
         }
         saveButton = TextView(context).apply {
             text = "Save"

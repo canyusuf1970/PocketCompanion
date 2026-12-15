@@ -695,7 +695,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         }
         beginExchange(label)
         Diag.log("SEND source=$source image=${image != null} chars=${text.length}")
-        client?.sendText(text, image)
+        client?.sendText(text, image, source = source)
     }
 
     private fun onAttachClicked() {

@@ -167,6 +167,6 @@ class ChatClient(private val port: Int, private val apiKey: String, private val 
         const val MAX_TOKENS = 256
         const val MAX_HISTORY_MESSAGES = 32
         const val TRIMMED_HISTORY_MESSAGES = 12
-        const val PHOTO_ONLY_TEXT = "Look at this photo."
+        const val PHOTO_ONLY_TEXT = "Bu fotoğrafa bak ve yalnızca gerçekten görünenleri anlat."
     }
 }

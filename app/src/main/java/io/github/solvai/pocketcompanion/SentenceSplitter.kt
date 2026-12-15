@@ -25,8 +25,7 @@ class SentenceSplitter {
                 sentences.add(pending.substring(start, i + 1).trim())
                 start = i + 1
             } else if (endsClause &&
-                pending.substring(start, i + 1).trim().length >= EARLY_CLAUSE_MIN &&
-                pending.length - (i + 1) >= EARLY_TAIL_MIN
+                pending.substring(start, i + 1).trim().length >= EARLY_CLAUSE_MIN
             ) {
                 // Release only the first sufficiently long clause of a response.
                 // The remainder stays buffered until a natural sentence boundary.
@@ -53,7 +52,6 @@ class SentenceSplitter {
         private const val TERMINATORS = ".!?…\n"
         private const val MIN_LENGTH = 12
         private const val EARLY_CLAUSE_MIN = 32
-        private const val EARLY_TAIL_MIN = 15
         private const val QUICK_START_MAX = 45
         private const val QUICK_START_MIN = 15
 

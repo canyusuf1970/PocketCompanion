@@ -80,7 +80,9 @@ class ChatClient(private val port: Int, private val apiKey: String, private val 
         val body = JSONObject()
             .put("messages", messages)
             .put("stream", true)
-            .put("temperature", 0)
+            .put("temperature", TEMPERATURE)
+            .put("top_p", TOP_P)
+            .put("top_k", TOP_K)
             .put("max_tokens", MAX_TOKENS)
             .put("cache_prompt", true)
         val request = Request.Builder()
@@ -153,6 +155,9 @@ class ChatClient(private val port: Int, private val apiKey: String, private val 
 
     private companion object {
         val JSON = "application/json".toMediaType()
+        const val TEMPERATURE = 0.8
+        const val TOP_P = 0.95
+        const val TOP_K = 64
         const val MAX_TOKENS = 256
         const val MAX_HISTORY_MESSAGES = 32
         const val TRIMMED_HISTORY_MESSAGES = 12

@@ -90,7 +90,18 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         prefs = getSharedPreferences("companion", MODE_PRIVATE)
         avatar = Catalog.avatar(prefs.getString(PREF_AVATAR, null))
         voiceChoice = Catalog.voice(prefs.getString(PREF_VOICE, null))
-        promptTemplate = Persona.normalize(prefs.getString(PREF_PROMPT, null))
+        val storedPrompt = prefs.getString(PREF_PROMPT, null)
+        // Upgrade the original English starter prompt to the current Turkish companion persona.
+        // Leave any other user-written custom prompt unchanged.
+        promptTemplate = if (storedPrompt?.startsWith(
+                "You are {name}, a warm, intelligent, playful and curious virtual companion."
+            ) == true
+        ) {
+            prefs.edit().remove(PREF_PROMPT).apply()
+            Persona.DEFAULT
+        } else {
+            Persona.normalize(storedPrompt)
+        }
         showCompanionName()
         settings = SettingsSheet(this, binding, this)
         binding.btnSettings.setOnClickListener { settings.show(avatar, voiceChoice, promptTemplate) }

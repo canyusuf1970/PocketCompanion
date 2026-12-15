@@ -7,8 +7,8 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Speaks a response sentence by sentence. Each sentence is fully synthesized before it reaches
- * the avatar, which needs complete audio to compute mouth shapes.
+ * Streams generated PCM into the avatar. Duix accepts incremental PCM while its audio
+ * and lip-sync queues are being filled.
  */
 class SpeechQueue(
     private val player: LipSyncPlayer,
@@ -138,19 +138,37 @@ class SpeechQueue(
                 val sentence = sentences.take()
                 if (sentence.generation != generation) continue
 
+                // Stream the opening sentence directly into Duix while Supertonic
+                // is still generating it. Later sentences are synthesized in memory
+                // while the current sentence is playing, then handed over gaplessly.
+                val avatarBusy = synchronized(idleLock) { speaking }
+                val deferredPcm = if (avatarBusy) ByteArrayOutputStream() else null
+                val completePcm = ByteArrayOutputStream()
                 val startedAt = System.currentTimeMillis()
-                val pcm = voice?.synthesize(sentence.text)
+                if (!avatarBusy) player.begin()
+
+                val outputSamples = voice?.synthesizeStreaming(sentence.text) { chunk ->
+                    completePcm.write(chunk)
+                    if (deferredPcm != null) deferredPcm.write(chunk) else player.feed(chunk)
+                }
                 if (sentence.generation != generation) continue
-                if (pcm == null) {
+                if (outputSamples == null || outputSamples <= 0 || completePcm.size() == 0) {
+                    if (!avatarBusy) player.end()
                     finishOne()
                     continue
                 }
-                val seconds = pcm.size / 2.0 / SpeechVoice.AVATAR_RATE
-                val tookMs = System.currentTimeMillis() - startedAt
-                Diag.log("tts: ${sentence.text.length} chars, %.2f s audio in $tookMs ms, RTF %.2f".format(seconds, tookMs / 1000.0 / seconds))
 
-                awaitAvatarIdle(sentence.generation)
-                if (sentence.generation != generation) continue
+                val pcm = completePcm.toByteArray()
+                val seconds = outputSamples / SpeechVoice.AVATAR_RATE.toDouble()
+                val tookMs = System.currentTimeMillis() - startedAt
+                Diag.log("tts-stream: ${sentence.text.length} chars, %.2f s audio in $tookMs ms, RTF %.2f".format(seconds, tookMs / 1000.0 / seconds))
+
+                if (avatarBusy) {
+                    awaitAvatarIdle(sentence.generation)
+                    if (sentence.generation != generation) continue
+                    player.begin()
+                    player.feed(deferredPcm!!.toByteArray())
+                }
 
                 synchronized(idleLock) {
                     speaking = true
@@ -163,8 +181,6 @@ class SpeechQueue(
 
                 Diag.speechStarted()
                 DemoAudio.sentenceQueued(pcm)
-                player.begin()
-                player.feed(pcm)
                 player.end()
             }
         } catch (e: InterruptedException) {

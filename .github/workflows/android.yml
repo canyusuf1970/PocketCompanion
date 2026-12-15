@@ -4,7 +4,7 @@ name: PocketCompanion Android Release Build
 
 on:
   push:
-    branches: ["main", "offline-rebuild-2026-12", "tts-early-clause-2026-12"]
+    branches: ["main", "offline-rebuild-2026-12", "tts-early-clause-2026-12", "tts-first-audio-fast-2026-12"]
   workflow_dispatch:
 
 permissions:

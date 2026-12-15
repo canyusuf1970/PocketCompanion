@@ -18,7 +18,9 @@ class SpeechQueue(
     private val onSentence: (List<SubtitleChunk>) -> Unit,
 ) {
 
-    private class Sentence(val text: String, val generation: Int)
+    private class Sentence(val text: String, val generation: Int) {
+        val completed = java.util.concurrent.atomic.AtomicBoolean(false)
+    }
 
     private val sentences = LinkedBlockingQueue<Sentence>()
     private val splitter = SentenceSplitter()
@@ -32,6 +34,7 @@ class SpeechQueue(
     @Volatile private var generation = 0
     @Volatile private var running = true
     private var speaking = false
+    private var speakingSentence: Sentence? = null
     private var speakingUntil = 0L
 
     private val worker = Thread { speakLoop() }.apply {
@@ -87,13 +90,14 @@ class SpeechQueue(
 
     /** Called when the avatar has finished playing the current sentence. */
     fun onPlayEnded() {
-        val wasSpeaking = synchronized(idleLock) {
-            val was = speaking
+        val finished = synchronized(idleLock) {
+            val current = if (speaking) speakingSentence else null
             speaking = false
+            speakingSentence = null
             idleLock.notifyAll()
-            was
+            current
         }
-        if (wasSpeaking) finishOne()
+        finished?.let(::finishOne)
     }
 
     /** Stops speaking now and forgets everything that was queued. */
@@ -106,6 +110,7 @@ class SpeechQueue(
         player.interrupt()
         synchronized(idleLock) {
             speaking = false
+            speakingSentence = null
             idleLock.notifyAll()
         }
     }
@@ -128,8 +133,16 @@ class SpeechQueue(
         sentences.put(Sentence(text, generation))
     }
 
-    private fun finishOne() {
-        if (active.get() > 0 && active.decrementAndGet() == 0) onDrained()
+    private fun finishOne(sentence: Sentence) {
+        if (!sentence.completed.compareAndSet(false, true) || sentence.generation != generation) return
+        while (true) {
+            val count = active.get()
+            if (count <= 0) return
+            if (active.compareAndSet(count, count - 1)) {
+                if (count == 1 && sentence.generation == generation) onDrained()
+                return
+            }
+        }
     }
 
     private fun speakLoop() {
@@ -138,51 +151,75 @@ class SpeechQueue(
             while (running) {
                 val sentence = sentences.take()
                 if (sentence.generation != generation) continue
+                var playerOpened = false
+                try {
+                    // Keep the worker alive if one sentence fails during synthesis or playback.
+                    val avatarBusy = synchronized(idleLock) { speaking }
+                    val deferredPcm = if (avatarBusy) ByteArrayOutputStream() else null
+                    val completePcm = ByteArrayOutputStream()
+                    val startedAt = System.currentTimeMillis()
+                    if (!avatarBusy) {
+                        player.begin()
+                        playerOpened = true
+                    }
 
-                // Stream the opening sentence directly into Duix while Supertonic
-                // is still generating it. Later sentences are synthesized in memory
-                // while the current sentence is playing, then handed over gaplessly.
-                val avatarBusy = synchronized(idleLock) { speaking }
-                val deferredPcm = if (avatarBusy) ByteArrayOutputStream() else null
-                val completePcm = ByteArrayOutputStream()
-                val startedAt = System.currentTimeMillis()
-                if (!avatarBusy) player.begin()
-
-                val outputSamples = voice?.synthesizeStreaming(sentence.text) { chunk ->
-                    completePcm.write(chunk)
-                    if (deferredPcm != null) deferredPcm.write(chunk) else player.feed(chunk)
-                }
-                if (sentence.generation != generation) continue
-                if (outputSamples == null || outputSamples <= 0 || completePcm.size() == 0) {
-                    if (!avatarBusy) player.end()
-                    finishOne()
-                    continue
-                }
-
-                val pcm = completePcm.toByteArray()
-                val seconds = outputSamples / SpeechVoice.AVATAR_RATE.toDouble()
-                val tookMs = System.currentTimeMillis() - startedAt
-                Diag.log("tts-stream: ${sentence.text.length} chars, %.2f s audio in $tookMs ms, RTF %.2f".format(seconds, tookMs / 1000.0 / seconds))
-
-                if (avatarBusy) {
-                    awaitAvatarIdle(sentence.generation)
+                    val outputSamples = voice?.synthesizeStreaming(sentence.text) { chunk ->
+                        completePcm.write(chunk)
+                        if (deferredPcm != null) deferredPcm.write(chunk) else player.feed(chunk)
+                    }
                     if (sentence.generation != generation) continue
-                    player.begin()
-                    player.feed(deferredPcm!!.toByteArray())
-                }
+                    if (outputSamples == null || outputSamples <= 0 || completePcm.size() == 0) {
+                        if (playerOpened) {
+                            player.end()
+                            playerOpened = false
+                        }
+                        finishOne(sentence)
+                        continue
+                    }
 
-                synchronized(idleLock) {
-                    speaking = true
-                    speakingUntil = System.currentTimeMillis() + (seconds * 1000).toLong() + PLAY_END_GRACE_MS
-                }
-                val samples = ShortArray(pcm.size / 2)
-                ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples)
-                val words = SubtitleTiming.estimateWords(sentence.text, samples, SpeechVoice.AVATAR_RATE)
-                onSentence(SubtitleTiming.buildChunks(words, 0.0, sentence.text, seconds))
+                    val pcm = completePcm.toByteArray()
+                    val seconds = outputSamples / SpeechVoice.AVATAR_RATE.toDouble()
+                    val tookMs = System.currentTimeMillis() - startedAt
+                    Diag.log("tts-stream: ${sentence.text.length} chars, %.2f s audio in $tookMs ms, RTF %.2f".format(seconds, tookMs / 1000.0 / seconds))
 
-                Diag.speechStarted()
-                DemoAudio.sentenceQueued(pcm)
-                player.end()
+                    if (avatarBusy) {
+                        awaitAvatarIdle(sentence.generation)
+                        if (sentence.generation != generation) continue
+                        player.begin()
+                        playerOpened = true
+                        player.feed(deferredPcm!!.toByteArray())
+                    }
+
+                    synchronized(idleLock) {
+                        speakingSentence = sentence
+                        speaking = true
+                        speakingUntil = System.currentTimeMillis() + (seconds * 1000).toLong() + PLAY_END_GRACE_MS
+                    }
+                    playerOpened = false // completion now belongs to the avatar callback
+                    val samples = ShortArray(pcm.size / 2)
+                    ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples)
+                    val words = SubtitleTiming.estimateWords(sentence.text, samples, SpeechVoice.AVATAR_RATE)
+                    onSentence(SubtitleTiming.buildChunks(words, 0.0, sentence.text, seconds))
+
+                    Diag.speechStarted()
+                    DemoAudio.sentenceQueued(pcm)
+                    player.end()
+                } catch (e: InterruptedException) {
+                    throw e
+                } catch (e: Exception) {
+                    Diag.log("TTS SENTENCE FAILURE: ${e.javaClass.simpleName}: ${e.message}\\n${e.stackTraceToString().take(3000)}")
+                    val ownedPlayback = synchronized(idleLock) {
+                        if (speakingSentence === sentence) {
+                            speaking = false
+                            speakingSentence = null
+                            idleLock.notifyAll()
+                            true
+                        } else false
+                    }
+                    if (ownedPlayback) runCatching { player.interrupt() }
+                    else if (playerOpened) runCatching { player.end() }
+                    finishOne(sentence)
+                }
             }
         } catch (e: InterruptedException) {
             // Shutting down.
@@ -190,20 +227,21 @@ class SpeechQueue(
     }
 
     private fun awaitAvatarIdle(sentenceGeneration: Int) {
-        var timedOut = false
+        var timedOut: Sentence? = null
         synchronized(idleLock) {
             while (speaking && sentenceGeneration == generation) {
                 val remaining = speakingUntil - System.currentTimeMillis()
                 if (remaining <= 0) {
                     Diag.log("no play-end callback from the avatar, continuing")
+                    timedOut = speakingSentence
                     speaking = false
-                    timedOut = true
+                    speakingSentence = null
                     break
                 }
                 idleLock.wait(remaining)
             }
         }
-        if (timedOut) finishOne()
+        timedOut?.let(::finishOne)
     }
 
     private companion object {

@@ -28,7 +28,7 @@ class LlamaServer(private val context: Context, private val model: File, private
             "-m", model.path,
             "-mm", projector.path,
             "--reasoning", "off",
-            "--temp", "0",
+            "--temp", "0.8",
             "--host", "127.0.0.1",
             "--port", port.toString(),
             "--api-key", apiKey,

@@ -78,29 +78,29 @@ class ChatClient(private val port: Int, private val apiKey: String, private val 
 
     private fun respond(user: JSONObject, turn: Int) {
         if (turn != generation) return
-        val yusufIdentity = systemPrompt.contains("Kullanıcının adı Yusuf")
-        Diag.log("CHAT request: systemPromptChars=${systemPrompt.length}, historyMessages=${history.size}, empty=${systemPrompt.isBlank()}, yusufIdentity=$yusufIdentity")
-        val messages = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt))
-        history.forEach { messages.put(it) }
-        messages.put(user)
-        val body = JSONObject()
-            .put("messages", messages)
-            .put("stream", true)
-            .put("temperature", TEMPERATURE)
-            .put("top_p", TOP_P)
-            .put("top_k", TOP_K)
-            .put("max_tokens", MAX_TOKENS)
-            .put("cache_prompt", true)
-        val request = Request.Builder()
-            .url("http://127.0.0.1:$port/v1/chat/completions")
-            .header("Authorization", "Bearer $apiKey")
-            .post(body.toString().toRequestBody(JSON))
-            .build()
-
-        listener.onResponseStarted()
         val reply = StringBuilder()
         var failure: String? = null
         try {
+            val yusufIdentity = systemPrompt.contains("Kullanıcının adı Yusuf")
+            Diag.log("CHAT request: systemPromptChars=${systemPrompt.length}, historyMessages=${history.size}, empty=${systemPrompt.isBlank()}, yusufIdentity=$yusufIdentity")
+            val messages = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt))
+            history.forEach { messages.put(it) }
+            messages.put(user)
+            val body = JSONObject()
+                .put("messages", messages)
+                .put("stream", true)
+                .put("temperature", TEMPERATURE)
+                .put("top_p", TOP_P)
+                .put("top_k", TOP_K)
+                .put("max_tokens", MAX_TOKENS)
+                .put("cache_prompt", true)
+            val request = Request.Builder()
+                .url("http://127.0.0.1:$port/v1/chat/completions")
+                .header("Authorization", "Bearer $apiKey")
+                .post(body.toString().toRequestBody(JSON))
+                .build()
+
+            listener.onResponseStarted()
             val pending = http.newCall(request).also { call = it }
             pending.execute().use { response ->
                 if (!response.isSuccessful) throw IOException("HTTP ${response.code}: ${response.body?.string()?.take(200)}")
@@ -118,13 +118,14 @@ class ChatClient(private val port: Int, private val apiKey: String, private val 
                     }
                 }
             }
-        } catch (e: IOException) {
-            failure = e.message ?: "request failed"
+            remember(user, reply.toString())
+        } catch (e: Exception) {
+            failure = e.message ?: e.javaClass.simpleName
+            Diag.log("CHAT FAILURE: ${e.javaClass.simpleName}: ${e.message}\n${e.stackTraceToString().take(5000)}")
         } finally {
             call = null
         }
 
-        remember(user, reply.toString())
         if (turn != generation) return
         if (failure != null) listener.onError(failure) else listener.onResponseFinished()
     }

@@ -93,13 +93,16 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         val storedPrompt = prefs.getString(PREF_PROMPT, null)
         // Upgrade the original English starter prompt to the current Turkish companion persona.
         // Leave any other user-written custom prompt unchanged.
-        promptTemplate = if (storedPrompt?.startsWith(
-                "You are {name}, a warm, intelligent, playful and curious virtual companion."
-            ) == true
-        ) {
+        val legacyPrompt = storedPrompt
+            ?.removePrefix("\uFEFF")
+            ?.trimStart()
+            ?.startsWith("You are {name}, a warm, intelligent, playful and curious virtual companion.") == true
+        promptTemplate = if (legacyPrompt) {
             prefs.edit().remove(PREF_PROMPT).apply()
+            Diag.log("PROMPT migration: legacy English prompt replaced with Turkish default")
             Persona.DEFAULT
         } else {
+            Diag.log("PROMPT startup: stored=${storedPrompt != null}, chars=${storedPrompt?.length ?: 0}")
             Persona.normalize(storedPrompt)
         }
         showCompanionName()

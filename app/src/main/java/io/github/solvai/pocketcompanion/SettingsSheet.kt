@@ -117,7 +117,7 @@ Diag.log("SETTINGS state setup=${binding.setupPanel.visibility} sheet=${binding.
     }
 
     private fun shareDiagnosticsButton() = TextView(context).apply {
-        text = "Tanılama kaydını paylaş"
+        text = "Son tanılama kayıtlarını kopyala"
         textSize = 14f
         gravity = Gravity.CENTER
         background = drawable(R.drawable.bg_chip)

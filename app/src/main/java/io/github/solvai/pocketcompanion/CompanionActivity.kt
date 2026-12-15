@@ -10,6 +10,8 @@ import ai.guiji.duix.sdk.client.thread.RenderThread
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Intent
 import android.content.SharedPreferences
@@ -428,7 +430,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         speech.speakNow(VOICE_SAMPLE)
     }
 
-    /** New instructions take effect on a fresh conversation, so old replies don't pull her back. */
+    /** Copies the latest diagnostic tail directly to the clipboard; no file picker or share sheet. */
     override fun onShareDiagnostics() {
         val file = Diag.file()
         if (file == null || !file.exists() || file.length() == 0L) {
@@ -437,60 +439,18 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         }
 
         runCatching {
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, "pocketdiag-${System.currentTimeMillis()}.log")
-                put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
-                put(
-                    MediaStore.MediaColumns.RELATIVE_PATH,
-                    Environment.DIRECTORY_DOWNLOADS + "/PocketCompanion"
-                )
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-
-            val uri = contentResolver.insert(
-                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                values
-            ) ?: error("İndirilenler klasörüne kayıt oluşturulamadı")
-
-            try {
-                contentResolver.openOutputStream(uri)?.use { output ->
-                    file.inputStream().use { input -> input.copyTo(output) }
-                } ?: error("Kayıt dosyası açılamadı")
-
-                val completed = ContentValues().apply {
-                    put(MediaStore.MediaColumns.IS_PENDING, 0)
-                }
-                contentResolver.update(uri, completed, null, null)
-            } catch (e: Exception) {
-                contentResolver.delete(uri, null, null)
-                throw e
-            }
-
+            val tail = file.readText().takeLast(18000)
+            val report = "PocketCompanion son tanılama kayıtları (son 18.000 karakter)\n\n$tail"
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("PocketCompanion tanılama", report))
             Toast.makeText(
                 this,
-                "Tanılama kaydı İndirilenler/PocketCompanion klasörüne kaydedildi",
+                "Son kayıtlar kopyalandı. Şimdi buraya yapıştırabilirsin.",
                 Toast.LENGTH_LONG
             ).show()
-
-            val shareUri = FileProvider.getUriForFile(
-                this,
-                "${BuildConfig.APPLICATION_ID}.fileprovider",
-                file
-            )
-            val share = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_STREAM, shareUri)
-                putExtra(Intent.EXTRA_SUBJECT, "PocketCompanion tanılama kaydı")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            startActivity(Intent.createChooser(share, "Tanılama kaydını paylaş"))
         }.onFailure {
-            Diag.log("DIAGNOSTICS EXPORT/SHARE FAILED: ${it.stackTraceToString()}")
-            android.app.AlertDialog.Builder(this)
-                .setTitle("Tanılama kaydı hatası")
-                .setMessage(it.toString())
-                .setPositiveButton("Tamam", null)
-                .show()
+            Diag.log("DIAGNOSTICS COPY FAILED: ${it.stackTraceToString()}")
+            Toast.makeText(this, "Kayıt kopyalanamadı: ${it.message}", Toast.LENGTH_LONG).show()
         }
     }
 

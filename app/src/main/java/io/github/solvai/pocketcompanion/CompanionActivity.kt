@@ -216,7 +216,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 for (dir in targets) {
                     report.append("KLASÖR: ${dir.name} mevcut=${dir.isDirectory}\n")
                     if (dir.isDirectory) {
-                        dir.walkTopDown().filter { it.isFile }.take(120).forEach { file ->
+                        dir.walkTopDown().filter { it.isFile }.take(8).forEach { file ->
                             report.append(file.relativeTo(dir).path).append(" | ")
                                 .append(file.length()).append(" byte\n")
                         }

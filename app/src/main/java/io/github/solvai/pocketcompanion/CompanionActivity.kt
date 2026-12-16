@@ -302,6 +302,66 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                     else report.append("config.j bulunamadı: ${dir.absolutePath}\n\n")
                 }
 
+
+                // AVATAR_ROOT_SPECIAL_DIAGNOSTICS
+                val avatarDir = File(modelRoot, modelName)
+                val expectedSpecial = File(avatarDir, "SpecialAction.json")
+                report.append("===== SDK BEKLENEN DOSYA KONUMU =====\n")
+                report.append("Avatar klasörü: ${avatarDir.absolutePath}\n")
+                report.append("SDK'nın aradığı dosya: ${expectedSpecial.absolutePath}\n")
+                report.append("Kök dosya mevcut=${expectedSpecial.isFile}\n")
+
+                val specialFiles = if (avatarDir.isDirectory) {
+                    avatarDir.walkTopDown()
+                        .filter { it.isFile && it.name.equals("SpecialAction.json", true) }
+                        .toList()
+                } else emptyList()
+
+                report.append("Avatar klasöründeki SpecialAction.json sayısı=${specialFiles.size}\n")
+                specialFiles.forEach {
+                    report.append("Bulunan dosya: ${it.absolutePath}\n")
+                }
+
+                if (expectedSpecial.isFile) {
+                    try {
+                        val rootJson = org.json.JSONObject(expectedSpecial.readText())
+                        val interval = rootJson.optJSONObject("duixAppointInterval")
+                        val actions = interval?.optJSONArray("actions")
+                        var validActions = 0
+                        var invalidActions = 0
+
+                        report.append("SDK kök JSON anahtarları: ")
+                            .append(rootJson.keys().asSequence().toList().joinToString(", "))
+                            .append("\n")
+                        report.append("duixAppointInterval mevcut=${interval != null}\n")
+                        report.append("SDK actions adedi=${actions?.length() ?: 0}\n")
+
+                        if (actions != null) {
+                            for (i in 0 until actions.length()) {
+                                val item = actions.optJSONObject(i)
+                                val name = item?.optString("name", "") ?: ""
+                                val range = item?.optJSONArray("action")
+                                val start = range?.optInt(0, -1) ?: -1
+                                val end = range?.optInt(1, -1) ?: -1
+                                val valid = name.isNotEmpty() &&
+                                    range != null && range.length() == 2 && start < end
+
+                                if (valid) validActions++ else invalidActions++
+
+                                report.append("SDK action[$i]: name=$name, start=$start, end=$end, geçerli=$valid\n")
+                            }
+                        }
+
+                        report.append("Geçerli hareket kaydı=$validActions\n")
+                        report.append("Hatalı hareket kaydı=$invalidActions\n")
+                    } catch (e: Exception) {
+                        report.append("SDK kök JSON okuma hatası: ${e.javaClass.simpleName}: ${e.message}\n")
+                    }
+                } else {
+                    report.append("SONUÇ: SDK'nın aradığı kök konumda SpecialAction.json yok.\n")
+                }
+                report.append("\n")
+
                 val reportText = report.toString()
                 Diag.log("MODEL_DIAGNOSTICS_BEGIN")
                 Diag.log(reportText)

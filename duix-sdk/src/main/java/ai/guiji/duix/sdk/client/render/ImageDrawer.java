@@ -31,12 +31,20 @@ public class ImageDrawer {
                     "varying vec2 textureCoordinate;\n" +
                     "uniform sampler2D inputImageTexture;\n" +
                     "uniform sampler2D inputImageTexture2;\n" +
+                    "uniform float uMotionTime;\n" +
                     "vec4 imageColor;\n" +
                     "vec4 maskColor;\n" +
                     "float alpha;\n" +
                     "void main() {\n" +
-                    "  imageColor = texture2D(inputImageTexture, textureCoordinate);\n" +
-                    "  maskColor = texture2D(inputImageTexture2, textureCoordinate);\n" +
+                    "  vec2 uv = textureCoordinate;\n" +
+                    "  float headWeight = 1.0 - smoothstep(0.12, 0.58, uv.y);\n" +
+                    "  float bodyWeight = smoothstep(0.42, 0.92, uv.y);\n" +
+                    "  uv.x += sin(uMotionTime * 0.63) * 0.006 * headWeight;\n" +
+                    "  uv.x += sin(uMotionTime * 0.39 + 1.7) * 0.003 * bodyWeight;\n" +
+                    "  uv.y += sin(uMotionTime * 0.78 + 0.4) * 0.0025 * bodyWeight;\n" +
+                    "  uv = clamp(uv, vec2(0.001), vec2(0.999));\n" +
+                    "  imageColor = texture2D(inputImageTexture, uv);\n" +
+                    "  maskColor = texture2D(inputImageTexture2, uv);\n" +
                     "  alpha = (maskColor.r + maskColor.g + maskColor.b) / 3.0;\n" +
                     "  gl_FragColor = vec4(imageColor.b, imageColor.g, imageColor.r, alpha);\n" +
                     "}\n";
@@ -74,6 +82,7 @@ public class ImageDrawer {
     private int mProgram;
 
     private int uMVPMatrixLoc;
+    private int uMotionTimeLoc;
     private int maPositionLoc;
     private int maTextureCoordLoc;
 
@@ -103,6 +112,8 @@ public class ImageDrawer {
             // 正交投影
             uMVPMatrixLoc = GLES20.glGetUniformLocation(mProgram, "uMVPMatrix");
             OpenGLUtil.checkLocation(uMVPMatrixLoc, "uMVPMatrix");
+            uMotionTimeLoc = GLES20.glGetUniformLocation(mProgram, "uMotionTime");
+            OpenGLUtil.checkLocation(uMotionTimeLoc, "uMotionTime");
 
             //获取顶点坐标字段
             maPositionLoc = GLES20.glGetAttribLocation(mProgram, "vPosition");
@@ -120,7 +131,7 @@ public class ImageDrawer {
 
     }
 
-    public void draw(ImageFrame imageFrame, float[] mvpMatrix) {
+    public void draw(ImageFrame imageFrame, float[] mvpMatrix, float motionTime) {
         // 将程序添加到OpenGL ES环境
         GLES20.glUseProgram(mProgram);
 
@@ -140,6 +151,7 @@ public class ImageDrawer {
         GLES20.glUniform1i(inputImageTexture2Loc, 1);
 
         GLES20.glUniformMatrix4fv(uMVPMatrixLoc, 1, false, mvpMatrix, 0);
+        GLES20.glUniform1f(uMotionTimeLoc, motionTime);
 
         GLES20.glEnableVertexAttribArray(maPositionLoc);
         GLES20.glEnableVertexAttribArray(maTextureCoordLoc);

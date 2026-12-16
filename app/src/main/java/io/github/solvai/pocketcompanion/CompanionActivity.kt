@@ -271,6 +271,21 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                         report.append("JSON olarak okunamadı: ${e.javaClass.simpleName}: ${e.message}\n")
                     }
                     report.append("\n")
+                    runCatching {
+                        val bytes = file.inputStream().use { input -> input.readNBytes(512) }
+                        val hex = bytes.joinToString(" ") { "%02X".format(it) }
+                        val printable = bytes.map { b ->
+                            val n = b.toInt() and 0xff
+                            if (n in 32..126) n.toChar() else '.'
+                        }.joinToString("")
+                        val digest = java.security.MessageDigest.getInstance("SHA-256")
+                            .digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+                        report.append("RAW ilk ${bytes.size} byte HEX: $hex\\n")
+                        report.append("RAW okunabilir: $printable\\n")
+                        report.append("SHA256: $digest\\n")
+                    }.onFailure {
+                        report.append("RAW inceleme hatası: ${it.javaClass.simpleName}: ${it.message}\\n")
+                    }
                 }
 
                 for (dir in targets.filter { it.isDirectory }) {
@@ -716,7 +731,15 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             duix = DUIX(this, option.url, renderer) { event, message, info ->
                 when (event) {
                     Constant.CALLBACK_EVENT_INIT_READY -> {
+                        Diag.log("AVATAR INIT_READY message=${message ?: "(boş)"}")
                         (info as? ModelInfo)?.let { model ->
+                            model.javaClass.declaredFields.forEach { field ->
+                                runCatching {
+                                    field.isAccessible = true
+                                    val value = field.get(model)
+                                    Diag.log("AVATAR MODEL FIELD ${field.name}=${value?.toString()?.take(1800) ?: "null"}")
+                                }.onFailure { Diag.log("AVATAR MODEL FIELD ${field.name} okunamadı: ${it.javaClass.simpleName}") }
+                            }
                             val motions = model.motionRegions
                             Diag.log("AVATAR MOTIONS count=${motions.size}")
                             motions.forEach { motion ->

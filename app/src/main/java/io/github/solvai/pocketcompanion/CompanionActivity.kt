@@ -787,6 +787,8 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     private fun initAvatar(option: AvatarOption) {
+        avatarMotionCount = 0
+        motionTriggeredForResponse.set(true)
         val done = CountDownLatch(1)
         var failure: String? = null
         runOnUiThread {

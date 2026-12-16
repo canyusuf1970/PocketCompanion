@@ -49,6 +49,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import kotlin.math.max
+import kotlin.random.Random
 
 class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsSheet.Listener, StreamingAsr.Listener {
 
@@ -71,8 +72,24 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private var promptTemplate = Persona.DEFAULT
     private var supertonic: SupertonicVoice? = null
     private var switching = false
+    private var avatarMotionNames: List<String> = emptyList()
+    private var lastAvatarMotion: String? = null
 
     private val ui = Handler(Looper.getMainLooper())
+    private val avatarMotionTick = object : Runnable {
+        override fun run() {
+            if (!ready || isFinishing || isDestroyed) return
+            val choices = avatarMotionNames.filter { it != lastAvatarMotion }
+            if (choices.isNotEmpty() && !responding && speech.isIdle) {
+                val motion = choices[Random.nextInt(choices.size)]
+                lastAvatarMotion = motion
+                duix?.startMotion(motion, false)
+                Diag.log("AVATAR IDLE MOTION queued=$motion")
+            }
+            ui.postDelayed(this, AVATAR_MOTION_MIN_INTERVAL_MS +
+                Random.nextLong(AVATAR_MOTION_JITTER_MS + 1))
+        }
+    }
     private val fadeCaptions = Runnable { setCaptionsVisible(false) }
     @Volatile private var responding = false
     @Volatile private var pendingSubtitles: List<SubtitleChunk>? = null
@@ -129,8 +146,14 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         Thread { prepare() }.start()
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (ready) scheduleAvatarMotion(AVATAR_MOTION_START_DELAY_MS)
+    }
+
     override fun onStop() {
         super.onStop()
+        ui.removeCallbacks(avatarMotionTick)
         pendingLiveStart = false
         if (liveMode) {
             stopLiveMode()
@@ -526,6 +549,15 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         }.start()
     }
 
+    private fun scheduleAvatarMotion(delayMs: Long) {
+        ui.removeCallbacks(avatarMotionTick)
+        if (ready && avatarMotionNames.isNotEmpty()) {
+            ui.postDelayed(avatarMotionTick, delayMs)
+        } else {
+            Diag.log("AVATAR idle motion not scheduled: ready=$ready motions=${avatarMotionNames.size}")
+        }
+    }
+
     private fun showCompanionName() {
         binding.tvSetupName.text = avatar.name
         binding.etMessage.hint = "Message ${avatar.name}"
@@ -534,6 +566,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private fun finishSetup() {
         ready = true
         switching = false
+        scheduleAvatarMotion(AVATAR_MOTION_START_DELAY_MS)
         binding.etMessage.isEnabled = true
         binding.setupPanel.animate().alpha(0f).setDuration(350).withEndAction {
             binding.setupPanel.visibility = View.GONE
@@ -595,7 +628,9 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                     Constant.CALLBACK_EVENT_INIT_READY -> {
                         (info as? ModelInfo)?.let { model ->
                             val motions = model.motionRegions
-                            Diag.log("AVATAR MOTIONS count=${motions.size}")
+                            avatarMotionNames = motions.map { it.name }.filter { it.isNotBlank() }.distinct()
+                            lastAvatarMotion = null
+                            Diag.log("AVATAR MOTIONS count=${motions.size}; usable=${avatarMotionNames.size}")
                             motions.forEach { motion ->
                                 Diag.log("AVATAR MOTION name=${motion.name} frames=${motion.frames?.size ?: 0}")
                             }
@@ -1009,6 +1044,9 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         const val TTS_THREADS = 4 // measured best; 6 and 8 are slower on this 4+4 core CPU
         const val ASR_THREADS = 1 // SEDA balanced is tuned for one CPU thread
         const val AVATAR_RELEASE_TIMEOUT_MS = 8_000L
+        const val AVATAR_MOTION_START_DELAY_MS = 4_500L
+        const val AVATAR_MOTION_MIN_INTERVAL_MS = 7_000L
+        const val AVATAR_MOTION_JITTER_MS = 6_000L
         const val PREF_AVATAR = "avatar"
         const val PREF_VOICE = "voice"
         const val PREF_PROMPT = "prompt"

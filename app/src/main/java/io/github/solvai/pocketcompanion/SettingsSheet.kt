@@ -103,6 +103,11 @@ Diag.log("SETTINGS state setup=${binding.setupPanel.visibility} sheet=${binding.
     private fun build() {
         built = true
         val content = binding.settingsContent
+        // Keep diagnostics at the very top so they are immediately visible,
+        // rather than hidden below the avatar, voice and prompt sections.
+        content.addView(sectionLabel("Tanılama"))
+        content.addView(diagnosticButton())
+        content.addView(shareDiagnosticsButton())
         content.addView(sectionLabel("Companion"))
         content.addView(avatarGrid())
         Catalog.voices.groupBy { it.language }.forEach { (language, voices) ->
@@ -112,8 +117,6 @@ Diag.log("SETTINGS state setup=${binding.setupPanel.visibility} sheet=${binding.
         content.addView(sectionLabel("Her instructions"))
         content.addView(promptEditor())
         content.addView(credits())
-        content.addView(diagnosticButton())
-        content.addView(shareDiagnosticsButton())
     }
 
     private fun shareDiagnosticsButton() = TextView(context).apply {

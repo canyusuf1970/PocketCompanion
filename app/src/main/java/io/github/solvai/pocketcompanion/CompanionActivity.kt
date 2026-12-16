@@ -201,59 +201,87 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             try {
                 val duixDir = getExternalFilesDir("duix")
                     ?: throw IOException("Duix klasörü bulunamadı")
-
                 val modelName = avatar.url.substringAfterLast('/').removeSuffix(".zip")
                 val modelRoot = File(duixDir, "model")
                 val report = StringBuilder()
-
                 report.append("Aktif model: $modelName\n")
-                report.append("Model kökü: ${modelRoot.absolutePath}\n\n")
+                report.append("Model kökü: \${modelRoot.absolutePath}\n\n")
 
-                val targets = listOf(
-                    File(modelRoot, modelName),
-                    File(modelRoot, "gj_dh_res")
-                )
+                val targets = listOf(File(modelRoot, modelName), File(modelRoot, "gj_dh_res"))
+                    .distinctBy { it.absolutePath }
 
                 for (dir in targets) {
-                    report.append("KLASÖR: ${dir.name} mevcut=${dir.isDirectory}\n")
-
+                    report.append("KLASÖR: \${dir.name} mevcut=\${dir.isDirectory}\n")
                     if (dir.isDirectory) {
-                        dir.walkTopDown()
-                            .filter { it.isFile }
-                            .take(120)
-                            .forEach { file ->
-                                report.append(file.relativeTo(dir).path)
-                                    .append(" | ")
-                                    .append(file.length())
-                                    .append(" byte\n")
-
-                                if (file.extension.equals("json", true) &&
-                                    file.length() < 1_000_000L
-                                ) {
-                                    try {
-                                        val json = org.json.JSONObject(file.readText())
-                                        val keys = json.keys().asSequence().toList()
-
-                                        report.append("  JSON anahtarları: ")
-                                            .append(keys.joinToString(", "))
-                                            .append("\n")
-
-                                        for (key in listOf("actions", "ranges", "reverse")) {
-                                            if (json.has(key)) {
-                                                report.append("  ")
-                                                    .append(key)
-                                                    .append(": ")
-                                                    .append(json.opt(key).toString().take(1200))
-                                                    .append("\n")
-                                            }
-                                        }
-                                    } catch (_: Exception) {
-                                        report.append("  JSON okunamadı veya şifreli.\n")
-                                    }
-                                }
-                            }
+                        dir.walkTopDown().filter { it.isFile }.take(120).forEach { file ->
+                            report.append(file.relativeTo(dir).path).append(" | ")
+                                .append(file.length()).append(" byte\n")
+                        }
                     }
                     report.append("\n")
+                }
+
+                fun inspectJson(file: File, label: String) {
+                    report.append("===== $label =====\n")
+                    report.append("Dosya: \${file.absolutePath}\n")
+                    report.append("Mevcut=\${file.isFile}, boyut=\${if (file.exists()) file.length() else 0} byte\n")
+                    if (!file.isFile || file.length() == 0L || file.length() > 2_000_000L) {
+                        report.append("Dosya yok, boş veya 2 MB üzeri; içerik okunmadı.\n\n")
+                        return
+                    }
+                    try {
+                        val json = org.json.JSONObject(file.readText())
+                        report.append("JSON kök anahtarları: ")
+                            .append(json.keys().asSequence().toList().joinToString(", ")).append("\n")
+                        if (label == "SpecialAction.json") {
+                            val interval = json.optJSONObject("duixAppointInterval")
+                            if (interval == null) {
+                                report.append("duixAppointInterval: BULUNAMADI\n")
+                            } else {
+                                report.append("duixAppointInterval anahtarları: ")
+                                    .append(interval.keys().asSequence().toList().joinToString(", ")).append("\n")
+                                val actions = interval.optJSONArray("actions")
+                                report.append("actions adedi: \${actions?.length() ?: 0}\n")
+                                if (actions != null) {
+                                    for (i in 0 until actions.length()) {
+                                        report.append("action[$i]: ").append(actions.opt(i).toString().take(700)).append("\n")
+                                    }
+                                }
+                                val silences = interval.optJSONArray("silences")
+                                report.append("silences adedi: \${silences?.length() ?: 0}\n")
+                            }
+                        } else {
+                            val ranges = json.optJSONArray("ranges")
+                            val rangeObject = json.optJSONObject("ranges")
+                            report.append("ranges adedi: \${ranges?.length() ?: rangeObject?.length() ?: 0}\n")
+                            if (ranges != null) {
+                                for (i in 0 until ranges.length()) {
+                                    report.append("range[$i]: ").append(ranges.opt(i).toString().take(500)).append("\n")
+                                }
+                            } else if (rangeObject != null) {
+                                report.append("ranges: ").append(rangeObject.toString().take(2500)).append("\n")
+                            }
+                            val reverse = json.optJSONArray("reverse")
+                            report.append("reverse adedi: \${reverse?.length() ?: 0}\n")
+                        }
+                    } catch (e: Exception) {
+                        report.append("JSON olarak okunamadı: \${e.javaClass.simpleName}: \${e.message}\n")
+                    }
+                    report.append("\n")
+                }
+
+                for (dir in targets.filter { it.isDirectory }) {
+                    val special = dir.walkTopDown().firstOrNull { it.isFile && it.name.equals("SpecialAction.json", true) }
+                    if (special != null) inspectJson(special, "SpecialAction.json")
+                    else report.append("SpecialAction.json bulunamadı: \${dir.absolutePath}\n\n")
+
+                    val decoded = dir.walkTopDown().firstOrNull { it.isFile && it.name.equals("cj", true) }
+                    if (decoded != null) inspectJson(decoded, "cj")
+                    else report.append("cj bulunamadı: \${dir.absolutePath}\n\n")
+
+                    val legacy = dir.walkTopDown().firstOrNull { it.isFile && it.name.equals("config.j", true) }
+                    if (legacy != null) inspectJson(legacy, "config.j")
+                    else report.append("config.j bulunamadı: \${dir.absolutePath}\n\n")
                 }
 
                 runOnUiThread {
@@ -267,7 +295,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 runOnUiThread {
                     androidx.appcompat.app.AlertDialog.Builder(this)
                         .setTitle("Teşhis hatası")
-                        .setMessage("${e.javaClass.simpleName}: ${e.message}")
+                        .setMessage("\${e.javaClass.simpleName}: \${e.message}")
                         .setPositiveButton("Tamam", null)
                         .show()
                 }

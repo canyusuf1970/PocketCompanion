@@ -110,14 +110,14 @@ public class DUIX {
             @Override
             public void onMotionPlayStart(String name) {
                 if (mCallback != null){
-                    mCallback.onEvent(Constant.CALLBACK_EVENT_MOTION_START, "", null);
+                    mCallback.onEvent(Constant.CALLBACK_EVENT_MOTION_START, name, null);
                 }
             }
 
             @Override
             public void onMotionPlayComplete(String name) {
                 if (mCallback != null){
-                    mCallback.onEvent(Constant.CALLBACK_EVENT_MOTION_END, "", null);
+                    mCallback.onEvent(Constant.CALLBACK_EVENT_MOTION_END, name, null);
                 }
             }
         }, reporter);

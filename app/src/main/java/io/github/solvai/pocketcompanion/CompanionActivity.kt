@@ -280,11 +280,11 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                         }.joinToString("")
                         val digest = java.security.MessageDigest.getInstance("SHA-256")
                             .digest(file.readBytes()).joinToString("") { "%02x".format(it) }
-                        report.append("RAW ilk ${bytes.size} byte HEX: $hex\\n")
-                        report.append("RAW okunabilir: $printable\\n")
-                        report.append("SHA256: $digest\\n")
+                        report.append("RAW ilk ${bytes.size} byte HEX: $hex\n")
+                        report.append("RAW okunabilir: $printable\n")
+                        report.append("SHA256: $digest\n")
                     }.onFailure {
-                        report.append("RAW inceleme hatası: ${it.javaClass.simpleName}: ${it.message}\\n")
+                        report.append("RAW inceleme hatası: ${it.javaClass.simpleName}: ${it.message}\n")
                     }
                 }
 

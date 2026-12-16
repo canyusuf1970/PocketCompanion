@@ -27,7 +27,6 @@ public final class DUIXRenderer implements DUIXTextureView.Renderer, RenderSink{
     private ImageFrame pendingFrame;
 
     private ImageDrawer mImageDrawer;
-    private final long motionStartNs = System.nanoTime();
 
     private static final int SCALE_TYPE_CROP = 0;
     private static final int SCALE_TYPE_INSIDE = 1;
@@ -91,8 +90,7 @@ public final class DUIXRenderer implements DUIXTextureView.Renderer, RenderSink{
         GLES20.glBlendFuncSeparate(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA, GLES20.GL_ONE, GLES20.GL_ZERO);
 
         if (pendingFrame != null) {
-            float motionTime = (System.nanoTime() - motionStartNs) / 1_000_000_000.0f;
-            mImageDrawer.draw(pendingFrame, mMvpMatrix, motionTime);
+            mImageDrawer.draw(pendingFrame, mMvpMatrix);
         }
     }
 

@@ -49,6 +49,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 
 class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsSheet.Listener, StreamingAsr.Listener {
@@ -72,6 +73,8 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private var promptTemplate = Persona.DEFAULT
     private var supertonic: SupertonicVoice? = null
     private var switching = false
+    @Volatile private var avatarMotionCount = 0
+    private val motionTriggeredForResponse = AtomicBoolean(true)
 
     private val ui = Handler(Looper.getMainLooper())
     private val fadeCaptions = Runnable { setCaptionsVisible(false) }
@@ -801,6 +804,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                                 }.onFailure { Diag.log("AVATAR MODEL FIELD ${field.name} okunamadı: ${it.javaClass.simpleName}") }
                             }
                             val motions = model.motionRegions
+                            avatarMotionCount = motions.size
                             Diag.log("AVATAR MOTIONS count=${motions.size}")
                             motions.forEach { motion ->
                                 Diag.log("AVATAR MOTION name=${motion.name} frames=${motion.frames?.size ?: 0}")
@@ -812,6 +816,12 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                     Constant.CALLBACK_EVENT_INIT_ERROR -> {
                         failure = message ?: "avatar failed to start"
                         done.countDown()
+                    }
+                    Constant.CALLBACK_EVENT_MOTION_START -> {
+                        Diag.log("DUIX MOTION_START name=${message ?: "(boş)"}")
+                    }
+                    Constant.CALLBACK_EVENT_MOTION_END -> {
+                        Diag.log("DUIX MOTION_END name=${message ?: "(boş)"}")
                     }
                     Constant.CALLBACK_EVENT_AUDIO_PLAY_START -> {
                         Diag.log("DUIX AUDIO_PLAY_START")
@@ -838,9 +848,19 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
     /** The avatar started playing a sentence: its subtitles start on the same clock. */
     private fun onSentencePlaying() {
+        maybeStartAvatarMotion()
         pendingSubtitles?.let { binding.subtitles.play(it) }
         pendingSubtitles = null
         showStatus("Speaking")
+    }
+
+    /** Start at most one model-authored gesture for each assistant response. */
+    private fun maybeStartAvatarMotion() {
+        if (avatarMotionCount <= 0) return
+        val current = duix ?: return
+        if (!motionTriggeredForResponse.compareAndSet(false, true)) return
+        Diag.log("AVATAR MOTION_REQUEST random now=true regions=$avatarMotionCount")
+        current.startRandomMotion(true)
     }
 
     private fun sendTypedMessage() {
@@ -1094,6 +1114,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     override fun onResponseStarted() {
+        motionTriggeredForResponse.set(false)
         Diag.responseStarted()
         responding = true
         speech.startResponse()
@@ -1112,6 +1133,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     override fun onError(message: String) {
+        motionTriggeredForResponse.set(true)
         Diag.log("chat error: $message")
         responding = false
         speech.finishResponse()

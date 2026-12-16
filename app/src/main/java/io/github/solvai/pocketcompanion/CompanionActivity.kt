@@ -11,6 +11,8 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.ContentValues
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
@@ -19,6 +21,7 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.opengl.GLSurfaceView
 import android.os.Build
+import android.net.Uri
 import android.os.Environment
 import android.os.Bundle
 import android.os.Handler
@@ -204,98 +207,135 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 val modelName = avatar.url.substringAfterLast('/').removeSuffix(".zip")
                 val modelRoot = File(duixDir, "model")
                 val report = StringBuilder()
-                report.append("Aktif model: $modelName\n")
-                report.append("Model kökü: \${modelRoot.absolutePath}\n\n")
+                report.append("Aktif model: $modelName\\n")
+                report.append("Model kökü: ${modelRoot.absolutePath}\\n\\n")
 
                 val targets = listOf(File(modelRoot, modelName), File(modelRoot, "gj_dh_res"))
                     .distinctBy { it.absolutePath }
 
                 for (dir in targets) {
-                    report.append("KLASÖR: \${dir.name} mevcut=\${dir.isDirectory}\n")
+                    report.append("KLASÖR: ${dir.name} mevcut=${dir.isDirectory}\\n")
                     if (dir.isDirectory) {
                         dir.walkTopDown().filter { it.isFile }.take(120).forEach { file ->
                             report.append(file.relativeTo(dir).path).append(" | ")
-                                .append(file.length()).append(" byte\n")
+                                .append(file.length()).append(" byte\\n")
                         }
                     }
-                    report.append("\n")
+                    report.append("\\n")
                 }
 
                 fun inspectJson(file: File, label: String) {
-                    report.append("===== $label =====\n")
-                    report.append("Dosya: \${file.absolutePath}\n")
-                    report.append("Mevcut=\${file.isFile}, boyut=\${if (file.exists()) file.length() else 0} byte\n")
+                    report.append("===== $label =====\\n")
+                    report.append("Dosya: ${file.absolutePath}\\n")
+                    report.append("Mevcut=${file.isFile}, boyut=${if (file.exists()) file.length() else 0} byte\\n")
                     if (!file.isFile || file.length() == 0L || file.length() > 2_000_000L) {
-                        report.append("Dosya yok, boş veya 2 MB üzeri; içerik okunmadı.\n\n")
+                        report.append("Dosya yok, boş veya 2 MB üzeri; içerik okunmadı.\\n\\n")
                         return
                     }
                     try {
                         val json = org.json.JSONObject(file.readText())
                         report.append("JSON kök anahtarları: ")
-                            .append(json.keys().asSequence().toList().joinToString(", ")).append("\n")
+                            .append(json.keys().asSequence().toList().joinToString(", ")).append("\\n")
                         if (label == "SpecialAction.json") {
                             val interval = json.optJSONObject("duixAppointInterval")
                             if (interval == null) {
-                                report.append("duixAppointInterval: BULUNAMADI\n")
+                                report.append("duixAppointInterval: BULUNAMADI\\n")
                             } else {
                                 report.append("duixAppointInterval anahtarları: ")
-                                    .append(interval.keys().asSequence().toList().joinToString(", ")).append("\n")
+                                    .append(interval.keys().asSequence().toList().joinToString(", ")).append("\\n")
                                 val actions = interval.optJSONArray("actions")
-                                report.append("actions adedi: \${actions?.length() ?: 0}\n")
+                                report.append("actions adedi: ${actions?.length() ?: 0}\\n")
                                 if (actions != null) {
                                     for (i in 0 until actions.length()) {
-                                        report.append("action[$i]: ").append(actions.opt(i).toString().take(700)).append("\n")
+                                        report.append("action[$i]: ").append(actions.opt(i).toString().take(700)).append("\\n")
                                     }
                                 }
                                 val silences = interval.optJSONArray("silences")
-                                report.append("silences adedi: \${silences?.length() ?: 0}\n")
+                                report.append("silences adedi: ${silences?.length() ?: 0}\\n")
                             }
                         } else {
                             val ranges = json.optJSONArray("ranges")
                             val rangeObject = json.optJSONObject("ranges")
-                            report.append("ranges adedi: \${ranges?.length() ?: rangeObject?.length() ?: 0}\n")
+                            report.append("ranges adedi: ${ranges?.length() ?: rangeObject?.length() ?: 0}\\n")
                             if (ranges != null) {
                                 for (i in 0 until ranges.length()) {
-                                    report.append("range[$i]: ").append(ranges.opt(i).toString().take(500)).append("\n")
+                                    report.append("range[$i]: ").append(ranges.opt(i).toString().take(500)).append("\\n")
                                 }
                             } else if (rangeObject != null) {
-                                report.append("ranges: ").append(rangeObject.toString().take(2500)).append("\n")
+                                report.append("ranges: ").append(rangeObject.toString().take(2500)).append("\\n")
                             }
                             val reverse = json.optJSONArray("reverse")
-                            report.append("reverse adedi: \${reverse?.length() ?: 0}\n")
+                            report.append("reverse adedi: ${reverse?.length() ?: 0}\\n")
                         }
                     } catch (e: Exception) {
-                        report.append("JSON olarak okunamadı: \${e.javaClass.simpleName}: \${e.message}\n")
+                        report.append("JSON olarak okunamadı: ${e.javaClass.simpleName}: ${e.message}\\n")
                     }
-                    report.append("\n")
+                    report.append("\\n")
                 }
 
                 for (dir in targets.filter { it.isDirectory }) {
                     val special = dir.walkTopDown().firstOrNull { it.isFile && it.name.equals("SpecialAction.json", true) }
                     if (special != null) inspectJson(special, "SpecialAction.json")
-                    else report.append("SpecialAction.json bulunamadı: \${dir.absolutePath}\n\n")
+                    else report.append("SpecialAction.json bulunamadı: ${dir.absolutePath}\\n\\n")
 
                     val decoded = dir.walkTopDown().firstOrNull { it.isFile && it.name.equals("cj", true) }
                     if (decoded != null) inspectJson(decoded, "cj")
-                    else report.append("cj bulunamadı: \${dir.absolutePath}\n\n")
+                    else report.append("cj bulunamadı: ${dir.absolutePath}\\n\\n")
 
                     val legacy = dir.walkTopDown().firstOrNull { it.isFile && it.name.equals("config.j", true) }
                     if (legacy != null) inspectJson(legacy, "config.j")
-                    else report.append("config.j bulunamadı: \${dir.absolutePath}\n\n")
+                    else report.append("config.j bulunamadı: ${dir.absolutePath}\\n\\n")
                 }
 
+                val reportText = report.toString()
+                Diag.log("MODEL_DIAGNOSTICS_BEGIN")
+                Diag.log(reportText)
+                Diag.log("MODEL_DIAGNOSTICS_END")
+
+                val savedUri = runCatching { saveModelDiagnostics(reportText) }
+                    .onFailure { Diag.log("MODEL_DIAGNOSTICS_SAVE_FAILED: ${it.stackTraceToString()}") }
+                    .getOrNull()
+
                 runOnUiThread {
+                    val message = buildString {
+                        append(reportText)
+                        append("\\n\\n")
+                        if (savedUri != null) {
+                            append("Rapor kaydedildi: İndirilenler/PocketCompanion/model-diagnostics-*.txt")
+                        } else {
+                            append("Rapor İndirilenler klasörüne kaydedilemedi; tanılama kaydına eklendi.")
+                        }
+                    }
                     androidx.appcompat.app.AlertDialog.Builder(this)
                         .setTitle("Model dosyası teşhisi")
-                        .setMessage(report.toString())
+                        .setMessage(message)
+                        .setNeutralButton("Kopyala") { _, _ ->
+                            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("PocketCompanion model teşhisi", reportText))
+                            Toast.makeText(this, "Teşhis raporu kopyalandı", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("Paylaş") { _, _ ->
+                            if (savedUri != null) {
+                                val share = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_STREAM, savedUri)
+                                    putExtra(Intent.EXTRA_SUBJECT, "PocketCompanion model teşhisi")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                startActivity(Intent.createChooser(share, "Model teşhis raporunu paylaş"))
+                            } else {
+                                Toast.makeText(this, "Rapor tanılama kaydına eklendi; Tanılama kaydını paylaş düğmesini kullan.", Toast.LENGTH_LONG).show()
+                            }
+                        }
                         .setPositiveButton("Tamam", null)
                         .show()
                 }
             } catch (e: Exception) {
+                Diag.log("MODEL_DIAGNOSTICS_FAILED: ${e.stackTraceToString()}")
                 runOnUiThread {
                     androidx.appcompat.app.AlertDialog.Builder(this)
                         .setTitle("Teşhis hatası")
-                        .setMessage("\${e.javaClass.simpleName}: \${e.message}")
+                        .setMessage("${e.javaClass.simpleName}: ${e.message}")
                         .setPositiveButton("Tamam", null)
                         .show()
                 }
@@ -303,160 +343,34 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         }.start()
     }
 
-    private fun applyWindowInsets() {
-        val gap = dp(12)
-        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
-            binding.tvStatus.updateLayoutParams<ViewGroup.MarginLayoutParams> { topMargin = bars.top + gap }
-            binding.btnSettings.updateLayoutParams<ViewGroup.MarginLayoutParams> { topMargin = bars.top + gap }
-            // The keyboard pushes the sheet up, so the instructions field stays visible while typing.
-            binding.settingsSheet.updatePadding(bottom = max(bars.bottom, keyboard.bottom))
-            binding.bottomArea.updatePadding(bottom = max(bars.bottom, keyboard.bottom) + gap)
-            insets
+    private fun saveModelDiagnostics(report: String): Uri {
+        val fileName = "model-diagnostics-${System.currentTimeMillis()}.txt"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+            put(
+                MediaStore.MediaColumns.RELATIVE_PATH,
+                Environment.DIRECTORY_DOWNLOADS + "/PocketCompanion"
+            )
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun setUpInput() {
-        binding.etMessage.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) = updateActionIcon()
-        })
-        binding.etMessage.setOnEditorActionListener { _, action, _ ->
-            if (action == EditorInfo.IME_ACTION_SEND) {
-                sendTypedMessage()
-                true
-            } else {
-                false
-            }
-        }
-        binding.btnAttach.setOnClickListener { onAttachClicked() }
-        binding.btnLive.setOnClickListener { toggleLiveMode() }
-        binding.btnAction.setOnClickListener { if (ready) sendTypedMessage() }
-        updateActionIcon()
-    }
-
-    private fun updateActionIcon() {
-        val canSend = binding.etMessage.text.toString().isNotBlank() || attachment != null
-        binding.btnAction.visibility = if (canSend) View.VISIBLE else View.GONE
-        if (canSend) {
-            binding.btnAction.setImageResource(R.drawable.ic_send)
-            binding.btnAction.contentDescription = "Send"
-        }
-    }
-
-    private fun prepare() {
+        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IOException("İndirilenler/PocketCompanion klasörüne kayıt oluşturulamadı")
         try {
-            if (!VirtualModelUtil.checkBaseConfig(this)) {
-                awaitAvatarDownload("Preparing the avatar engine") { callback ->
-                    VirtualModelUtil.baseConfigDownload(this, BASE_CONFIG_URL, callback)
-                }
+            contentResolver.openOutputStream(uri)?.use { output ->
+                output.write(report.toByteArray(Charsets.UTF_8))
+            } ?: throw IOException("Teşhis raporu dosyası açılamadı")
+            val completed = ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
             }
-            ensureAvatarDownloaded(avatar)
-
-            val modelDir = File(getExternalFilesDir(null), "llm")
-            val model = File(modelDir, MODEL_FILE)
-            val projector = File(modelDir, PROJECTOR_FILE)
-            val supertonicDir = File(getExternalFilesDir(null), "tts/$SUPERTONIC_NAME")
-            val asrDir = File(getExternalFilesDir(null), "asr/$ASR_NAME")
-            val missing = listOf(model, projector) + SUPERTONIC_FILES.map { File(supertonicDir, it) } +
-                StreamingAsr.FILES.map { File(asrDir, it) }
-            if (missing.any { !it.exists() }) awaitDownloadConsent()
-
-            download("Downloading her mind", MODEL_URL, model)
-            download("Downloading her eyes", PROJECTOR_URL, projector)
-            modelDir.listFiles()?.filter { it.name.endsWith(".gguf") && it.name != MODEL_FILE && it.name != PROJECTOR_FILE }
-                ?.forEach { if (it.delete()) Diag.log("removed old model ${it.name}") }
-
-            SUPERTONIC_FILES.forEach { download("Downloading her voice", "$SUPERTONIC_REPO/$it", File(supertonicDir, it)) }
-            StreamingAsr.FILES.forEach { download("Downloading her ears", "$ASR_REPO/$it", File(asrDir, it)) }
-
-            // The language model loads in its own process, alongside everything below.
-            val llama = LlamaServer(this, model, projector).also { server = it }
-            llama.start()
-
-            showSetup("Waking her up", -1)
-            initAvatar(avatar)
-
-            showSetup("Finding her voice", -1)
-            supertonic = SupertonicVoice(supertonicDir, TTS_THREADS).also { it.speakerId = voiceChoice.speakerId; speech.attachVoice(it) }
-
-            showSetup("Opening her ears", -1)
-            StreamingAsr.FILES.forEach { name ->
-                val file = File(asrDir, name)
-                Diag.log("ASR FILE: $name exists=${file.isFile} bytes=${if (file.isFile) file.length() else -1}")
-            }
-            val asrStart = System.currentTimeMillis()
-            asr = StreamingAsr(asrDir, ASR_THREADS)
-            Diag.log("SEDA live recognizer loaded in ${System.currentTimeMillis() - asrStart} ms")
-
-            showSetup("Gathering her thoughts", -1)
-            llama.awaitHealthy()
-
-            client = ChatClient(llama.port, llama.apiKey, this).also { it.reset(instructions(avatar.name)) }
-            onReady()
+            contentResolver.update(uri, completed, null, null)
+            return uri
         } catch (e: Exception) {
-            runOnUiThread {
-                binding.tvSetup.text = "Setup failed: ${e.message}"
-                binding.progress.visibility = View.INVISIBLE
-            }
+            contentResolver.delete(uri, null, null)
+            throw e
         }
     }
 
-    /**
-     * The first start downloads several gigabytes, so it waits for the user to agree, ideally on Wi-Fi.
-     * Avatar files are fetched before this point; they are small next to the models.
-     */
-    private fun awaitDownloadConsent() {
-        val agreed = CountDownLatch(1)
-        val freeGb = (getExternalFilesDir(null)?.usableSpace ?: 0L) / 1e9
-        runOnUiThread {
-            binding.progress.visibility = View.INVISIBLE
-            binding.tvSetup.text = if (freeGb < FIRST_DOWNLOAD_GB + 1) {
-                "PocketCompanion needs about $FIRST_DOWNLOAD_GB GB of free space for its AI models, " +
-                    "and this phone has %.1f GB free. Free up some space, then reopen the app.".format(freeGb)
-            } else {
-                "Everything runs on your phone. First, it needs to download about $FIRST_DOWNLOAD_GB GB of AI " +
-                    "models (Wi-Fi recommended). After that, no internet connection is needed."
-            }
-            if (freeGb >= FIRST_DOWNLOAD_GB + 1) {
-                binding.btnSetupAction.visibility = View.VISIBLE
-                binding.btnSetupAction.setOnClickListener {
-                    binding.btnSetupAction.visibility = View.GONE
-                    binding.progress.visibility = View.VISIBLE
-                    agreed.countDown()
-                }
-            }
-        }
-        agreed.await()
-    }
-
-    private fun onReady() {
-        Diag.log("READY")
-        runOnUiThread { finishSetup() }
-    }
-
-    private fun ensureAvatarDownloaded(option: AvatarOption) {
-        if (VirtualModelUtil.checkModel(this, option.url)) return
-        awaitAvatarDownload("Bringing ${option.name} here") { callback ->
-            VirtualModelUtil.modelDownload(this, option.url, callback)
-        }
-    }
-
-    override fun isDownloaded(option: AvatarOption): Boolean = VirtualModelUtil.checkModel(this, option.url)
-
-    override fun onVoicePicked(option: VoiceOption) {
-        voiceChoice = option
-        prefs.edit().putString(PREF_VOICE, option.id).apply()
-        supertonic?.speakerId = option.speakerId
-        settings.selectVoice(option)
-        interruptIfSpeaking()
-        speech.speakNow(VOICE_SAMPLE)
-    }
-
-    /** New instructions take effect on a fresh conversation, so old replies don't pull her back. */
     override fun onShareDiagnostics() {
         val file = Diag.file()
         if (file == null || !file.exists() || file.length() == 0L) {

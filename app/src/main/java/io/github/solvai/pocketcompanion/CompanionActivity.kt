@@ -56,6 +56,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
     private lateinit var binding: ActivityCompanionBinding
     private var renderer: DUIXRenderer? = null
+    @Volatile private var pendingAvatarFrameCapture = false
     private var duix: DUIX? = null
     private var server: LlamaServer? = null
     private var client: ChatClient? = null
@@ -130,6 +131,10 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
         setUpInput()
         warnIfLowMemory()
+        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+            intent?.getBooleanExtra("captureAvatarFrames", false) == true) {
+            pendingAvatarFrameCapture = true
+        }
         Thread { prepare() }.start()
     }
 
@@ -181,6 +186,10 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         }
         if (!debuggable || intent == null) return
         if (intent.getBooleanExtra("exportMask", false)) exportAvatarMask()
+        if (intent.getBooleanExtra("captureAvatarFrames", false)) {
+            pendingAvatarFrameCapture = true
+            ui.postDelayed({ startPendingAvatarFrameCapture() }, 1000L)
+        }
         if (intent.getBooleanExtra("openSettings", false)) settings.show(avatar, voiceChoice, promptTemplate)
         if (intent.getBooleanExtra("scrollSettings", false)) {
             binding.settingsScroll.post { binding.settingsScroll.fullScroll(View.FOCUS_DOWN) }
@@ -200,6 +209,64 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         val userVoice = intent.getIntExtra("userVoice", -1)
         intent.getStringExtra("speakAsUser")?.let { text -> Thread { sendSynthesizedVoice(text) }.start() }
         intent.getStringExtra("ttsBench")?.let { threads -> Thread { benchmarkVoice(threads) }.start() }
+    }
+
+    private fun startPendingAvatarFrameCapture() {
+        if (!pendingAvatarFrameCapture || duix == null || isFinishing) return
+        val activeRenderer = renderer ?: return
+        pendingAvatarFrameCapture = false
+        Toast.makeText(this, "Avatar kareleri kaydediliyor: yaklaşık 20 saniye", Toast.LENGTH_LONG).show()
+        activeRenderer.captureContactSheet(20, 1000L, object : DUIXRenderer.FrameCaptureListener {
+            override fun onCaptured(contactSheet: Bitmap) {
+                runOnUiThread {
+                    try {
+                        val uri = saveAvatarFrameSheet(contactSheet)
+                        Diag.log("AVATAR FRAME CAPTURE saved=$uri size=${contactSheet.width}x${contactSheet.height}")
+                        Toast.makeText(this@CompanionActivity,
+                            "20 kare kaydedildi: İndirilenler/PocketCompanion",
+                            Toast.LENGTH_LONG).show()
+                    } catch (e: Exception) {
+                        Diag.log("AVATAR FRAME CAPTURE save error=${e.message}")
+                        Toast.makeText(this@CompanionActivity,
+                            "Kare görseli kaydedilemedi: ${e.message}", Toast.LENGTH_LONG).show()
+                    } finally {
+                        contactSheet.recycle()
+                    }
+                }
+            }
+
+            override fun onError(message: String) {
+                runOnUiThread {
+                    Diag.log("AVATAR FRAME CAPTURE error=$message")
+                    Toast.makeText(this@CompanionActivity, message, Toast.LENGTH_LONG).show()
+                }
+            }
+        })
+    }
+
+    private fun saveAvatarFrameSheet(bitmap: Bitmap): Uri {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "avatar-frames-${System.currentTimeMillis()}.png")
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/PocketCompanion")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw IOException("İndirilenler/PocketCompanion klasörüne kayıt açılamadı")
+        try {
+            contentResolver.openOutputStream(uri)?.use { output ->
+                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                    throw IOException("PNG görseli oluşturulamadı")
+                }
+            } ?: throw IOException("Görsel dosyası açılamadı")
+            contentResolver.update(uri, ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }, null, null)
+            return uri
+        } catch (e: Exception) {
+            contentResolver.delete(uri, null, null)
+            throw e
+        }
     }
 
     private fun exportAvatarMask() {
@@ -766,6 +833,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                             Diag.log("AVATAR SILENCE frames=${model.silenceRegion?.frames?.size ?: 0}")
                         } ?: Diag.log("AVATAR MOTIONS: ModelInfo unavailable")
                         done.countDown()
+                        if (pendingAvatarFrameCapture) ui.post { startPendingAvatarFrameCapture() }
                     }
                     Constant.CALLBACK_EVENT_INIT_ERROR -> {
                         failure = message ?: "avatar failed to start"

@@ -100,6 +100,60 @@ class ChatClient(private val port: Int, private val apiKey: String, private val 
         listener.onResponseStarted()
         val reply = StringBuilder()
         var failure: String? = null
+
+        val marker = "[Sesli yanıt]"
+        val prefixBuffer = StringBuilder()
+        var prefixResolved = false
+        var stripMarkerWhitespace = false
+
+        fun deliver(cleanText: String) {
+            if (cleanText.isNotEmpty() && turn == generation) {
+                reply.append(cleanText)
+                listener.onResponseText(cleanText)
+            }
+        }
+
+        fun processText(text: String) {
+            if (text.isEmpty() || turn != generation) return
+
+            if (!prefixResolved) {
+                prefixBuffer.append(text)
+                val candidate = prefixBuffer.toString()
+
+                when {
+                    candidate.length <= marker.length &&
+                        marker.regionMatches(0, candidate, 0, candidate.length, ignoreCase = true) -> return
+
+                    candidate.length >= marker.length &&
+                        marker.regionMatches(0, candidate, 0, marker.length, ignoreCase = true) -> {
+                        prefixResolved = true
+                        stripMarkerWhitespace = true
+                        val remainder = candidate.substring(marker.length).dropWhile { it.isWhitespace() }
+                        prefixBuffer.setLength(0)
+                        if (remainder.isNotEmpty()) {
+                            stripMarkerWhitespace = false
+                            deliver(remainder)
+                        }
+                    }
+
+                    else -> {
+                        prefixResolved = true
+                        val pending = prefixBuffer.toString()
+                        prefixBuffer.setLength(0)
+                        deliver(pending)
+                    }
+                }
+            } else if (stripMarkerWhitespace) {
+                val remainder = text.dropWhile { it.isWhitespace() }
+                if (remainder.isNotEmpty()) {
+                    stripMarkerWhitespace = false
+                    deliver(remainder)
+                }
+            } else {
+                deliver(text)
+            }
+        }
+
         try {
             val pending = http.newCall(request).also { call = it }
             pending.execute().use { response ->
@@ -112,16 +166,18 @@ class ChatClient(private val port: Int, private val apiKey: String, private val 
                     if (data == "[DONE]") break
                     val delta = JSONObject(data).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")
                     val text = if (delta == null || delta.isNull("content")) "" else delta.optString("content")
-                    if (text.isNotEmpty() && turn == generation) {
-                        reply.append(text)
-                        listener.onResponseText(text)
-                    }
+                    processText(text)
                 }
             }
         } catch (e: IOException) {
             failure = e.message ?: "request failed"
         } finally {
             call = null
+        }
+
+        if (!prefixResolved && prefixBuffer.isNotEmpty()) {
+            val pending = prefixBuffer.toString()
+            if (!pending.equals(marker, ignoreCase = true)) deliver(pending)
         }
 
         remember(user, reply.toString())

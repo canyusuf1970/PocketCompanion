@@ -53,6 +53,7 @@ object Diag {
         val dir = diagnosticsDir ?: return
         activeFile = File(dir, "konusma_${timestamp()}.log")
         responseIndex = 0
+        seenEvents.clear()
         log("CONVERSATION_BEGIN $label")
     }
 

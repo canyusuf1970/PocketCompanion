@@ -9,7 +9,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** Records mono speech while the talk button is held and hands it on in 100 ms pieces, as floats. */
+/** Keeps a mono AudioRecord session alive and hands audio to the consumer in 100 ms float chunks. */
 class MicRecorder(
     private val rate: Int,
     private val onSamples: (FloatArray) -> Unit,

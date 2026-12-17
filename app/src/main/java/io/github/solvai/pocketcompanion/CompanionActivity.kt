@@ -1080,8 +1080,18 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
     private fun startLiveListening() {
         // Never listen to the microphone while the avatar is still speaking.
-        if (!liveMode || mic != null || responding || !speech.isIdle) return
-        val recognizer = asr ?: return
+        if (!liveMode || mic != null || responding || !speech.isIdle) {
+            Diag.log(
+                "LIVE LISTENING SKIP: liveMode=${liveMode} micPresent=${mic != null} " +
+                    "responding=${responding} speechIdle=${speech.isIdle}"
+            )
+            return
+        }
+        val recognizer = asr ?: run {
+            Diag.log("LIVE LISTENING SKIP: ASR recognizer is null")
+            return
+        }
+        Diag.log("LIVE LISTENING START: guards passed")
         Diag.beginExchange("live microphone")
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) {
@@ -1144,6 +1154,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
     override fun onHeard(text: String) {
         runOnUiThread {
+            Diag.log("ASR CALLBACK: liveMode=${liveMode} micPresent=${mic != null} chars=${text.length}")
             if (liveMode) {
                 val recorder = mic
                 mic = null
@@ -1229,11 +1240,18 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     private fun onSpeechDrained() {
-        if (responding || mic != null) return
+        if (responding || mic != null) {
+            Diag.log(
+                "SPEECH DRAINED SKIP: responding=${responding} micPresent=${mic != null} " +
+                    "liveMode=${liveMode} speechIdle=${speech.isIdle}"
+            )
+            return
+        }
         Diag.log("speech drained")
         Diag.endExchange("speech drained")
         if (liveMode) {
             ui.removeCallbacks(fadeCaptions)
+            Diag.log("LIVE LISTENING RESTART scheduled in 350ms")
             ui.postDelayed({ startLiveListening() }, 350)
             return
         }

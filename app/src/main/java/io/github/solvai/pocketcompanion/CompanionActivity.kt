@@ -1140,6 +1140,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         mic?.let { recorder ->
             mic = null
             recorder.stop()
+            recorder.takeRawPcm16()?.let { saveRawMicWav(it) }
         }
         asr?.cancel()
         binding.btnLive.text = "KONUŞ"
@@ -1153,7 +1154,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
     private fun startLiveListening() {
         // Never listen to the microphone while the avatar is still speaking.
-        if (!liveMode || mic != null || responding || !speech.isIdle) {
+        if (!liveMode || responding || !speech.isIdle) {
             Diag.log(
                 "LIVE LISTENING SKIP: liveMode=${liveMode} micPresent=${mic != null} " +
                     "responding=${responding} speechIdle=${speech.isIdle}"
@@ -1175,9 +1176,11 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         binding.tvUser.visibility = View.GONE
         setCaptionsVisible(true)
         showStatus("Listening")
+        // Keep AudioRecord alive for the whole LIVE conversation. Only the ASR
+        // stream is recreated at each endpoint / assistant turn.
         recognizer.start(this, autoEndpoint = true)
-        startMicCapture(recognizer)
-        Diag.log("live listening requested")
+        if (mic == null) startMicCapture(recognizer)
+        Diag.log("live listening requested; persistentMic=" + (mic != null))
     }
 
     private fun startMicCapture(recognizer: StreamingAsr) {
@@ -1185,7 +1188,10 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         captureNextMicRawAudio = false
         val recorder = MicRecorder(
             StreamingAsr.SAMPLE_RATE,
-            { recognizer.accept(it) },
+            { samples ->
+                // Keep capture alive while the assistant speaks, but never feed its voice to ASR.
+                if (liveMode && !responding) recognizer.accept(samples)
+            },
             captureRawAudio = captureRaw
         )
         mic = recorder
@@ -1235,10 +1241,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         runOnUiThread {
             Diag.log("ASR CALLBACK: liveMode=${liveMode} micPresent=${mic != null} chars=${text.length}")
             if (liveMode) {
-                val recorder = mic
-                mic = null
-                recorder?.stop()
-                recorder?.takeRawPcm16()?.let { saveRawMicWav(it) }
+                // Endpoint closes only the ASR stream. AudioRecord stays open.
                 if (!liveMode) return@runOnUiThread
                 if (text.trim().length < 2) {
                     Diag.log("live ASR ignored: too short: $text")
@@ -1320,7 +1323,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     private fun onSpeechDrained() {
-        if (responding || mic != null) {
+        if (responding) {
             Diag.log(
                 "SPEECH DRAINED SKIP: responding=${responding} micPresent=${mic != null} " +
                     "liveMode=${liveMode} speechIdle=${speech.isIdle}"

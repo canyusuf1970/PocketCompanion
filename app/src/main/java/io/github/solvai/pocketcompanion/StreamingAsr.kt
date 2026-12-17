@@ -70,6 +70,8 @@ class StreamingAsr(dir: File, threads: Int) {
         var maxQueueWaitNanos = 0L
         @Volatile var maxQueueDepth = 0
         var processedChunks = 0
+        var rejectedAfterEndpointChunks = 0
+        var rejectedAfterEndpointSamples = 0L
     }
 
     private val worker = Executors.newSingleThreadExecutor()
@@ -99,7 +101,20 @@ class StreamingAsr(dir: File, threads: Int) {
     fun accept(samples: FloatArray) {
         val state = activeSession ?: return
         synchronized(state.queueLock) {
-            if (activeSession !== state || state.endpointRequested) return
+            if (activeSession !== state) return
+            if (state.endpointRequested) {
+                state.rejectedAfterEndpointChunks++
+                state.rejectedAfterEndpointSamples += samples.size
+                if (state.rejectedAfterEndpointChunks == 1 || state.rejectedAfterEndpointChunks % 10 == 0) {
+                    Diag.log(
+                        "ASR AUDIO REJECTED AFTER ENDPOINT session=${state.id} " +
+                            "chunks=${state.rejectedAfterEndpointChunks} " +
+                            "samples=${state.rejectedAfterEndpointSamples} " +
+                            "duration=%.2fs".format(state.rejectedAfterEndpointSamples.toDouble() / SAMPLE_RATE),
+                    )
+                }
+                return
+            }
             val enqueuedAt = System.nanoTime()
             val depth = pendingAudioChunks.incrementAndGet()
             if (depth > state.maxQueueDepth) state.maxQueueDepth = depth
@@ -146,6 +161,13 @@ class StreamingAsr(dir: File, threads: Int) {
                 // The lock prevents a concurrent accept() from landing after it.
                 synchronized(state.queueLock) {
                     if (activeSession === state && !state.endpointRequested) {
+                        Diag.log(
+                            "ASR ENDPOINT DETECTED session=${state.id} " +
+                                "audio=%.2fs chunks=${state.processedChunks} " +
+                                "pending=${pendingAudioChunks.get()} partial='${textOf(current)}'".format(
+                                    state.audioSamples.toDouble() / SAMPLE_RATE,
+                                ),
+                        )
                         state.endpointRequested = true
                         worker.execute {
                             if (activeSession === state) {

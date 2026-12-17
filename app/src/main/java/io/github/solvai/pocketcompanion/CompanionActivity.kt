@@ -1190,7 +1190,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             StreamingAsr.SAMPLE_RATE,
             { samples ->
                 // Keep capture alive while the assistant speaks, but never feed its voice to ASR.
-                if (liveMode && !responding) recognizer.accept(samples)
+                if (liveMode && !responding && speech.isIdle) recognizer.accept(samples)
             },
             captureRawAudio = captureRaw
         )
@@ -1247,7 +1247,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                     Diag.log("live ASR ignored: too short: $text")
                     Diag.endExchange("empty/short recognition")
                     showStatus("Listening")
-                    ui.postDelayed({ startLiveListening() }, 350)
+                    startLiveListening()
                 } else {
                     liveMicFailures = 0
                     Diag.log("live user said: $text")
@@ -1335,7 +1335,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         if (liveMode) {
             ui.removeCallbacks(fadeCaptions)
             Diag.log("LIVE LISTENING RESTART scheduled in 350ms")
-            ui.postDelayed({ startLiveListening() }, 350)
+            startLiveListening()
             return
         }
         showStatus(null)

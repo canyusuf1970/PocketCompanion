@@ -68,6 +68,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private val player = LipSyncPlayer { duix }
     private lateinit var speech: SpeechQueue
     private lateinit var settings: SettingsSheet
+    private var captureNextMicRawAudio = false
     private lateinit var prefs: SharedPreferences
     private lateinit var avatar: AvatarOption
     private lateinit var voiceChoice: VoiceOption
@@ -674,6 +675,74 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         }
     }
 
+    override fun onCaptureRawMic() {
+        captureNextMicRawAudio = true
+        Toast.makeText(
+            this,
+            "Hazır. Şimdi LIVE konuşmayı başlatıp bir cümle söyle.",
+            Toast.LENGTH_LONG
+        ).show()
+        Diag.log("RAW MIC capture armed: next microphone session, max 8 seconds")
+    }
+
+    private fun saveRawMicWav(pcm: ByteArray) {
+        if (pcm.isEmpty()) return
+        runCatching {
+            val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+            header.put("RIFF".toByteArray(Charsets.US_ASCII))
+            header.putInt(36 + pcm.size)
+            header.put("WAVE".toByteArray(Charsets.US_ASCII))
+            header.put("fmt ".toByteArray(Charsets.US_ASCII))
+            header.putInt(16)
+            header.putShort(1)
+            header.putShort(1)
+            header.putInt(StreamingAsr.SAMPLE_RATE)
+            header.putInt(StreamingAsr.SAMPLE_RATE * 2)
+            header.putShort(2)
+            header.putShort(16)
+            header.put("data".toByteArray(Charsets.US_ASCII))
+            header.putInt(pcm.size)
+
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "mic-raw-${System.currentTimeMillis()}.wav")
+                put(MediaStore.MediaColumns.MIME_TYPE, "audio/wav")
+                put(
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/PocketCompanion"
+                )
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: error("WAV dosyası oluşturulamadı")
+            try {
+                contentResolver.openOutputStream(uri)?.use { output ->
+                    output.write(header.array())
+                    output.write(pcm)
+                } ?: error("WAV dosyası yazılamadı")
+                contentResolver.update(
+                    uri,
+                    ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    },
+                    null,
+                    null
+                )
+            } catch (e: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw e
+            }
+            Diag.log("RAW MIC WAV saved: bytes=${pcm.size}, seconds=${pcm.size / (StreamingAsr.SAMPLE_RATE * 2.0)}")
+            Toast.makeText(
+                this,
+                "Ham mikrofon sesi İndirilenler/PocketCompanion klasörüne kaydedildi.",
+                Toast.LENGTH_LONG
+            ).show()
+        }.onFailure {
+            Diag.log("RAW MIC WAV EXPORT FAILED: ${it.stackTraceToString()}")
+            Toast.makeText(this, "WAV kaydedilemedi: ${it.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onModelDiagnostics() {
         exportAvatarMask()
     }
@@ -1112,7 +1181,13 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     private fun startMicCapture(recognizer: StreamingAsr) {
-        val recorder = MicRecorder(StreamingAsr.SAMPLE_RATE) { recognizer.accept(it) }
+        val captureRaw = captureNextMicRawAudio
+        captureNextMicRawAudio = false
+        val recorder = MicRecorder(
+            StreamingAsr.SAMPLE_RATE,
+            { recognizer.accept(it) },
+            captureRawAudio = captureRaw
+        )
         mic = recorder
         val started = recorder.start {
             ui.post { handleUnexpectedMicStop(recorder, recognizer) }
@@ -1163,6 +1238,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 val recorder = mic
                 mic = null
                 recorder?.stop()
+                recorder?.takeRawPcm16()?.let { saveRawMicWav(it) }
                 if (!liveMode) return@runOnUiThread
                 if (text.trim().length < 2) {
                     Diag.log("live ASR ignored: too short: $text")

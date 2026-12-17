@@ -32,6 +32,7 @@ class SettingsSheet(
         fun onVoicePicked(option: VoiceOption)
         fun isDownloaded(option: AvatarOption): Boolean
         fun onPromptSaved(template: String)
+        fun onCaptureRawMic()
         fun onModelDiagnostics()
         fun onShareDiagnostics()
         fun onShowDiagnosticsHistory()
@@ -108,6 +109,7 @@ Diag.log("SETTINGS state setup=${binding.setupPanel.visibility} sheet=${binding.
         // rather than hidden below the avatar, voice and prompt sections.
         content.addView(sectionLabel("Tanılama"))
         content.addView(diagnosticButton())
+        content.addView(rawMicCaptureButton())
         content.addView(historyDiagnosticsButton())
         content.addView(shareDiagnosticsButton())
         content.addView(sectionLabel("Companion"))
@@ -119,6 +121,21 @@ Diag.log("SETTINGS state setup=${binding.setupPanel.visibility} sheet=${binding.
         content.addView(sectionLabel("Her instructions"))
         content.addView(promptEditor())
         content.addView(credits())
+    }
+
+    private fun rawMicCaptureButton() = TextView(context).apply {
+        text = "Sonraki mikrofonu 8 sn kaydet"
+        textSize = 14f
+        gravity = Gravity.CENTER
+        background = drawable(R.drawable.bg_chip)
+        setTextColor(ContextCompat.getColor(context, R.color.paper))
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        isClickable = true
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8); bottomMargin = dp(8) }
+        setOnClickListener { listener.onCaptureRawMic() }
     }
 
     private fun historyDiagnosticsButton() = TextView(context).apply {

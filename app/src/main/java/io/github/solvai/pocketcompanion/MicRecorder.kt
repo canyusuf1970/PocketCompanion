@@ -4,11 +4,19 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** Records mono speech while the talk button is held and hands it on in 100 ms pieces, as floats. */
-class MicRecorder(private val rate: Int, private val onSamples: (FloatArray) -> Unit) {
+class MicRecorder(
+    private val rate: Int,
+    private val onSamples: (FloatArray) -> Unit,
+    private val captureRawAudio: Boolean = false
+) {
+    private val rawCapture = if (captureRawAudio) ShortArray(rate * 8) else null
+    private var rawCount = 0
 
     @Volatile
     private var running = false
@@ -81,6 +89,13 @@ class MicRecorder(private val rate: Int, private val onSamples: (FloatArray) -> 
                     if (read == 0) continue
 
                     recorded += read
+                    rawCapture?.let { target ->
+                        val count = minOf(read, target.size - rawCount)
+                        if (count > 0) {
+                            buffer.copyInto(target, rawCount, 0, count)
+                            rawCount += count
+                        }
+                    }
                     val samples = FloatArray(read) { buffer[it] / 32768f }
                     for (sample in samples) {
                         val level = kotlin.math.abs(sample.toDouble())
@@ -160,6 +175,16 @@ class MicRecorder(private val rate: Int, private val onSamples: (FloatArray) -> 
         }
         if (worker == null || !worker.isAlive) thread = null
         return recorded.toDouble() / rate
+    }
+
+    /** Returns the captured raw mono PCM16 samples after stop() has joined the worker. */
+    fun takeRawPcm16(): ByteArray? {
+        val samples = rawCapture ?: return null
+        val count = rawCount
+        if (count <= 0) return null
+        val bytes = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN)
+        bytes.asShortBuffer().put(samples, 0, count)
+        return bytes.array()
     }
 
     private companion object {

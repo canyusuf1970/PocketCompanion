@@ -207,164 +207,121 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             try {
                 val duixDir = getExternalFilesDir("duix")
                     ?: throw IOException("Duix klasörü bulunamadı")
-                val modelName = avatar.url.substringAfterLast('/').removeSuffix(".zip")
                 val modelRoot = File(duixDir, "model")
                 val report = StringBuilder()
-                report.append("Aktif model: $modelName\n")
-                report.append("Model kökü: ${modelRoot.absolutePath}\n\n")
-
-                val targets = listOf(File(modelRoot, modelName), File(modelRoot, "gj_dh_res"))
-                    .distinctBy { it.absolutePath }
-
-                for (dir in targets) {
-                    report.append("KLASÖR: ${dir.name} mevcut=${dir.isDirectory}\n")
-                    if (dir.isDirectory) {
-                        dir.walkTopDown().filter { it.isFile }.take(8).forEach { file ->
-                            report.append(file.relativeTo(dir).path).append(" | ")
-                                .append(file.length()).append(" byte\n")
-                        }
-                    }
-                    report.append("\n")
-                }
+                report.append("POCKETCOMPANION — 11 AVATAR MODEL TARAMASI\\n")
+                report.append("Model kökü: ${modelRoot.absolutePath}\\n")
+                report.append("Tarama salt okunurdur; hiçbir dosya indirilmez, silinmez veya değiştirilmez.\\n")
+                report.append("Not: Dosya tanımları SDK'nın yüklediği hareket sayısıyla aynı şey değildir. Aktif olmayan modellerin SDK runtime sayısı burada bilinemez.\\n\\n")
 
                 fun inspectJson(file: File, label: String) {
-                    report.append("===== $label =====\n")
-                    report.append("Dosya: ${file.absolutePath}\n")
-                    report.append("Mevcut=${file.isFile}, boyut=${if (file.exists()) file.length() else 0} byte\n")
-                    if (!file.isFile || file.length() == 0L || file.length() > 2_000_000L) {
-                        report.append("Dosya yok, boş veya 2 MB üzeri; içerik okunmadı.\n\n")
+                    report.append("  DOSYA: ${file.relativeTo(modelRoot).path}\\n")
+                    report.append("  Boyut: ${file.length()} byte\\n")
+                    if (file.length() == 0L || file.length() > 2_000_000L) {
+                        report.append("  İçerik okunmadı (boş veya 2 MB üzeri).\\n")
                         return
                     }
                     try {
                         val json = org.json.JSONObject(file.readText())
-                        report.append("JSON kök anahtarları: ")
-                            .append(json.keys().asSequence().toList().joinToString(", ")).append("\n")
+                        report.append("  JSON anahtarları: ")
+                            .append(json.keys().asSequence().toList().joinToString(", ")).append("\\n")
                         if (label == "SpecialAction.json") {
                             val interval = json.optJSONObject("duixAppointInterval")
-                            if (interval == null) {
-                                report.append("duixAppointInterval: BULUNAMADI\n")
-                            } else {
-                                report.append("duixAppointInterval anahtarları: ")
-                                    .append(interval.keys().asSequence().toList().joinToString(", ")).append("\n")
-                                val actions = interval.optJSONArray("actions")
-                                report.append("actions adedi: ${actions?.length() ?: 0}\n")
-                                if (actions != null) {
-                                    for (i in 0 until actions.length()) {
-                                        report.append("action[$i]: ").append(actions.opt(i).toString().take(700)).append("\n")
-                                    }
+                            val actions = interval?.optJSONArray("actions")
+                            val silences = interval?.optJSONArray("silences")
+                            report.append("  actions=${actions?.length() ?: 0}, silences=${silences?.length() ?: 0}\\n")
+                            if (actions != null) {
+                                for (i in 0 until actions.length()) {
+                                    val item = actions.optJSONObject(i)
+                                    val name = item?.optString("name", "") ?: ""
+                                    val range = item?.optJSONArray("action")
+                                    val a = range?.optInt(0, -1) ?: -1
+                                    val b = range?.optInt(1, -1) ?: -1
+                                    report.append("    hareket[$i]: name=$name, aralık=$a..$b, geçerli=${name.isNotEmpty() && range?.length() == 2 && a < b}\\n")
                                 }
-                                val silences = interval.optJSONArray("silences")
-                                report.append("silences adedi: ${silences?.length() ?: 0}\n")
                             }
                         } else {
                             val ranges = json.optJSONArray("ranges")
                             val rangeObject = json.optJSONObject("ranges")
-                            report.append("ranges adedi: ${ranges?.length() ?: rangeObject?.length() ?: 0}\n")
-                            if (ranges != null) {
-                                for (i in 0 until ranges.length()) {
-                                    report.append("range[$i]: ").append(ranges.opt(i).toString().take(500)).append("\n")
-                                }
-                            } else if (rangeObject != null) {
-                                report.append("ranges: ").append(rangeObject.toString().take(2500)).append("\n")
-                            }
-                            val reverse = json.optJSONArray("reverse")
-                            report.append("reverse adedi: ${reverse?.length() ?: 0}\n")
+                            report.append("  ranges=${ranges?.length() ?: rangeObject?.length() ?: 0}, reverse=${json.optJSONArray("reverse")?.length() ?: 0}\\n")
                         }
                     } catch (e: Exception) {
-                        report.append("JSON olarak okunamadı: ${e.javaClass.simpleName}: ${e.message}\n")
-                    }
-                    report.append("\n")
-                    runCatching {
-                        val bytes = file.inputStream().use { input -> input.readNBytes(512) }
-                        val hex = bytes.joinToString(" ") { "%02X".format(it) }
-                        val printable = bytes.map { b ->
-                            val n = b.toInt() and 0xff
-                            if (n in 32..126) n.toChar() else '.'
-                        }.joinToString("")
-                        val digest = java.security.MessageDigest.getInstance("SHA-256")
-                            .digest(file.readBytes()).joinToString("") { "%02x".format(it) }
-                        report.append("RAW ilk ${bytes.size} byte HEX: $hex\n")
-                        report.append("RAW okunabilir: $printable\n")
-                        report.append("SHA256: $digest\n")
-                    }.onFailure {
-                        report.append("RAW inceleme hatası: ${it.javaClass.simpleName}: ${it.message}\n")
+                        report.append("  JSON okunamadı: ${e.javaClass.simpleName}: ${e.message}\\n")
                     }
                 }
 
-                for (dir in targets.filter { it.isDirectory }) {
-                    val special = dir.walkTopDown().firstOrNull { it.isFile && it.name.equals("SpecialAction.json", true) }
-                    if (special != null) inspectJson(special, "SpecialAction.json")
-                    else report.append("SpecialAction.json bulunamadı: ${dir.absolutePath}\n\n")
+                fun scanModel(option: AvatarOption) {
+                    val name = option.url.substringAfterLast('/').removeSuffix(".zip")
+                    val mainDir = File(modelRoot, name)
+                    val tempDir = File(File(modelRoot, "tmp"), name)
+                    report.append("==================================================\\n")
+                    report.append("AVATAR: ${option.name} (${option.id}) — paket ${option.sizeMb} MB\\n")
+                    report.append("Model klasörü: mevcut=${mainDir.isDirectory}, yol=${mainDir.absolutePath}\\n")
+                    report.append("SDK kontrolündeki tmp klasörü: mevcut=${tempDir.exists()}, klasör=${tempDir.isDirectory}\\n")
+                    report.append("VirtualModelUtil.checkModel eşdeğeri (iki konum da var): ${mainDir.exists() && tempDir.exists()}\\n")
+                    if (!mainDir.isDirectory) {
+                        report.append("DURUM: model klasörü bulunamadı; bu avatar bu telefonda kurulu görünmüyor.\\n\\n")
+                        return
+                    }
 
-                    val decoded = dir.walkTopDown().firstOrNull { it.isFile && it.name.equals("cj", true) }
-                    if (decoded != null) inspectJson(decoded, "cj")
-                    else report.append("cj bulunamadı: ${dir.absolutePath}\n\n")
-
-                    val legacy = dir.walkTopDown().firstOrNull { it.isFile && it.name.equals("config.j", true) }
-                    if (legacy != null) inspectJson(legacy, "config.j")
-                    else report.append("config.j bulunamadı: ${dir.absolutePath}\n\n")
-                }
-
-
-                // AVATAR_ROOT_SPECIAL_DIAGNOSTICS
-                val avatarDir = File(modelRoot, modelName)
-                val expectedSpecial = File(avatarDir, "SpecialAction.json")
-                report.append("===== SDK BEKLENEN DOSYA KONUMU =====\n")
-                report.append("Avatar klasörü: ${avatarDir.absolutePath}\n")
-                report.append("SDK'nın aradığı dosya: ${expectedSpecial.absolutePath}\n")
-                report.append("Kök dosya mevcut=${expectedSpecial.isFile}\n")
-
-                val specialFiles = if (avatarDir.isDirectory) {
-                    avatarDir.walkTopDown()
-                        .filter { it.isFile && it.name.equals("SpecialAction.json", true) }
-                        .toList()
-                } else emptyList()
-
-                report.append("Avatar klasöründeki SpecialAction.json sayısı=${specialFiles.size}\n")
-                specialFiles.forEach {
-                    report.append("Bulunan dosya: ${it.absolutePath}\n")
-                }
-
-                if (expectedSpecial.isFile) {
+                    var files = 0
+                    var bytes = 0L
+                    var unreadable = 0
+                    val found = linkedMapOf<String, MutableList<File>>()
+                    val wanted = setOf("specialaction.json", "cj", "config.j")
                     try {
-                        val rootJson = org.json.JSONObject(expectedSpecial.readText())
-                        val interval = rootJson.optJSONObject("duixAppointInterval")
-                        val actions = interval?.optJSONArray("actions")
-                        var validActions = 0
-                        var invalidActions = 0
-
-                        report.append("SDK kök JSON anahtarları: ")
-                            .append(rootJson.keys().asSequence().toList().joinToString(", "))
-                            .append("\n")
-                        report.append("duixAppointInterval mevcut=${interval != null}\n")
-                        report.append("SDK actions adedi=${actions?.length() ?: 0}\n")
-
-                        if (actions != null) {
-                            for (i in 0 until actions.length()) {
-                                val item = actions.optJSONObject(i)
-                                val name = item?.optString("name", "") ?: ""
-                                val range = item?.optJSONArray("action")
-                                val start = range?.optInt(0, -1) ?: -1
-                                val end = range?.optInt(1, -1) ?: -1
-                                val valid = name.isNotEmpty() &&
-                                    range != null && range.length() == 2 && start < end
-
-                                if (valid) validActions++ else invalidActions++
-
-                                report.append("SDK action[$i]: name=$name, start=$start, end=$end, geçerli=$valid\n")
+                        mainDir.walkTopDown().maxDepth(7).onEnter { dir ->
+                            dir == mainDir || dir.relativeTo(mainDir).path.count { it == File.separatorChar } < 7
+                        }.forEach { file ->
+                            if (file.isFile) {
+                                files++
+                                bytes += file.length()
+                                if (file.name.lowercase() in wanted) {
+                                    found.getOrPut(file.name.lowercase()) { mutableListOf() }.add(file)
+                                }
                             }
                         }
-
-                        report.append("Geçerli hareket kaydı=$validActions\n")
-                        report.append("Hatalı hareket kaydı=$invalidActions\n")
                     } catch (e: Exception) {
-                        report.append("SDK kök JSON okuma hatası: ${e.javaClass.simpleName}: ${e.message}\n")
+                        unreadable++
+                        report.append("Dosya ağacı tarama hatası: ${e.javaClass.simpleName}: ${e.message}\\n")
                     }
-                } else {
-                    report.append("SONUÇ: SDK'nın aradığı kök konumda SpecialAction.json yok.\n")
+                    report.append("Bulunan dosya sayısı (en fazla 7 seviye): $files; toplam boyut: $bytes byte; tarama hatası: $unreadable\\n")
+                    for (key in listOf("specialaction.json", "cj", "config.j")) {
+                        val matches = found[key].orEmpty()
+                        report.append("  ${key}: ${matches.size} adet\\n")
+                        if (matches.isEmpty()) report.append("    BULUNAMADI\\n")
+                        matches.take(4).forEach { file ->
+                            inspectJson(file, if (key == "specialaction.json") "SpecialAction.json" else key)
+                        }
+                        if (matches.size > 4) report.append("    ... ${matches.size - 4} ek dosya listelenmedi.\\n")
+                    }
+                    val rootSpecial = File(mainDir, "SpecialAction.json")
+                    report.append("SDK beklenen kök SpecialAction.json: mevcut=${rootSpecial.isFile}\\n")
+                    if (mainDir.length() > 0L) report.append("Klasör var; dosyaların tamamının SDK için yeterli olduğu yalnızca bu taramayla garanti edilemez.\\n")
+                    report.append("\\n")
                 }
-                report.append("\n")
 
+                if (!modelRoot.isDirectory) {
+                    report.append("HATA: model ana klasörü bulunamadı.\\n")
+                } else {
+                    Catalog.avatars.forEach { option ->
+                        runCatching { scanModel(option) }.onFailure {
+                            report.append("AVATAR TARAMA HATASI ${option.id}: ${it.javaClass.simpleName}: ${it.message}\\n")
+                        }
+                    }
+                    val base = File(modelRoot, "gj_dh_res")
+                    val baseTmp = File(File(modelRoot, "tmp"), "gj_dh_res")
+                    report.append("==================================================\\nORTAK SDK KAYNAKLARI\\n")
+                    report.append("gj_dh_res: ${base.isDirectory}; tmp/gj_dh_res: ${baseTmp.exists()}\\n")
+                    if (base.isDirectory) {
+                        val sample = runCatching { base.walkTopDown().maxDepth(3).filter { it.isFile }.take(12).toList() }.getOrDefault(emptyList())
+                        report.append("Ortak kaynak örnekleri (en fazla 12):\\n")
+                        sample.forEach { report.append("  ${it.relativeTo(base).path} | ${it.length()} byte\\n") }
+                    }
+                }
+
+                report.append("\\nAKTİF AVATAR: ${avatar.name} (${avatar.id})\\n")
+                report.append("Aktif avatarın SDK runtime hareket sayısı, INIT_READY sırasında pocketdiag.log içindeki 'AVATAR MOTIONS count' satırından doğrulanmalıdır.\\n")
                 val reportText = report.toString()
                 Diag.log("MODEL_DIAGNOSTICS_BEGIN")
                 Diag.log(reportText)
@@ -373,28 +330,23 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                     .onFailure { Diag.log("MODEL_DIAGNOSTICS_SAVE_FAILED: ${it.stackTraceToString()}") }
                     .getOrNull()
                 runOnUiThread {
-                    val message = buildString {
-                        append(reportText)
-                        append("\n\n")
-                        append(if (savedUri != null) "Rapor kaydedildi: İndirilenler/PocketCompanion/model-diagnostics-*.txt" else "Rapor kaydedilemedi; tanılama kaydına eklendi.")
-                    }
                     androidx.appcompat.app.AlertDialog.Builder(this)
-                        .setTitle("Model dosyası teşhisi")
-                        .setMessage(message)
+                        .setTitle("11 avatar model taraması")
+                        .setMessage(reportText + "\\n\\n" + if (savedUri != null) "Rapor kaydedildi: İndirilenler/PocketCompanion/model-diagnostics-*.txt" else "Rapor kaydedilemedi; tanılama kaydına eklendi.")
                         .setNeutralButton("Kopyala") { _, _ ->
                             val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("PocketCompanion model teşhisi", reportText))
-                            Toast.makeText(this, "Teşhis raporu kopyalandı", Toast.LENGTH_SHORT).show()
+                            clipboard.setPrimaryClip(ClipData.newPlainText("PocketCompanion 11 avatar taraması", reportText))
+                            Toast.makeText(this, "Tarama raporu kopyalandı", Toast.LENGTH_SHORT).show()
                         }
                         .setNegativeButton("Paylaş") { _, _ ->
                             if (savedUri != null) {
                                 val share = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_STREAM, savedUri)
-                                    putExtra(Intent.EXTRA_SUBJECT, "PocketCompanion model teşhisi")
+                                    putExtra(Intent.EXTRA_SUBJECT, "PocketCompanion 11 avatar taraması")
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
-                                startActivity(Intent.createChooser(share, "Model teşhis raporunu paylaş"))
+                                startActivity(Intent.createChooser(share, "Avatar tarama raporunu paylaş"))
                             } else {
                                 Toast.makeText(this, "Rapor tanılama kaydına eklendi; Tanılama kaydını paylaş düğmesini kullan.", Toast.LENGTH_LONG).show()
                             }

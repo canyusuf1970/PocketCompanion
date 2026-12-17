@@ -1,27 +1,20 @@
 package io.github.solvai.pocketcompanion
 
-import android.util.Log
 import android.content.Context
+import android.util.Log
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import org.json.JSONObject
 
-/** Logs reply speed and lip rendering under the PocketDiag tag. */
+/** Keeps startup diagnostics and each user exchange in separate files. */
 object Diag {
 
     private const val TAG = "PocketDiag"
-    private var logFile: File? = null
-
-    @Synchronized
-    fun init(context: Context) {
-        val dir = context.getExternalFilesDir("diagnostics")
-            ?: File(context.filesDir, "diagnostics")
-        dir.mkdirs()
-        logFile = File(dir, "pocketdiag.log")
-        log("diagnostics file: ${logFile?.absolutePath}")
-    }
-
-    fun file(): File? = logFile
-
+    private var diagnosticsDir: File? = null
+    private var startupFile: File? = null
+    private var activeFile: File? = null
     private val seenEvents = HashSet<String>()
 
     private var responseIndex = 0
@@ -39,11 +32,69 @@ object Diag {
     private var totalRenderMs = 0L
     private var maxRenderMs = 0L
 
+    @Synchronized
+    fun init(context: Context) {
+        val dir = context.getExternalFilesDir("diagnostics")
+            ?: File(context.filesDir, "diagnostics")
+        dir.mkdirs()
+        diagnosticsDir = dir
+        startupFile = File(dir, "baslangic_${timestamp()}.log")
+        activeFile = null
+        log("diagnostics initialized: ${dir.absolutePath}")
+    }
+
+    /** Starts one file at the beginning of a microphone or typed-message exchange. */
+    @Synchronized
+    fun beginExchange(label: String) {
+        if (activeFile?.exists() == true) {
+            log("exchange continues: $label")
+            return
+        }
+        val dir = diagnosticsDir ?: return
+        activeFile = File(dir, "konusma_${timestamp()}.log")
+        responseIndex = 0
+        log("CONVERSATION_BEGIN $label")
+    }
+
+    @Synchronized
+    fun endExchange(reason: String) {
+        if (activeFile == null) return
+        log("CONVERSATION_END $reason")
+        activeFile = null
+    }
+
+    @Synchronized
+    fun files(): List<File> = diagnosticsDir
+        ?.listFiles { file -> file.isFile && file.extension == "log" }
+        ?.sortedByDescending { it.lastModified() }
+        ?: emptyList()
+
+    @Synchronized
+    fun isActive(file: File): Boolean = file == activeFile
+
+    @Synchronized
+    fun delete(file: File): Boolean {
+        val dir = diagnosticsDir ?: return false
+        if (file == activeFile || file.parentFile != dir) return false
+        return file.isFile && file.delete()
+    }
+
+    @Synchronized
+    fun read(file: File): String {
+        val dir = diagnosticsDir ?: return ""
+        if (file.parentFile != dir || !file.isFile) return ""
+        return runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
+    }
+
+    @Synchronized
+    fun file(): File? = activeFile ?: startupFile
+
     fun log(message: String) {
         Log.i(TAG, message)
         synchronized(this) {
             runCatching {
-                logFile?.appendText("${System.currentTimeMillis()} $message\n")
+                val target = activeFile ?: startupFile
+                target?.appendText("${System.currentTimeMillis()} $message\n", Charsets.UTF_8)
             }.onFailure {
                 Log.e(TAG, "Could not write diagnostic file", it)
             }
@@ -124,4 +175,7 @@ object Diag {
             maxRenderMs = 0
         }
     }
+
+    private fun timestamp(): String =
+        SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
 }

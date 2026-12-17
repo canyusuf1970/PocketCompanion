@@ -678,6 +678,64 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         exportAvatarMask()
     }
 
+    override fun onShowDiagnosticsHistory() {
+        val files = Diag.files()
+        if (files.isEmpty()) {
+            Toast.makeText(this, "Henüz tanılama kaydı yok", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = files.map { file ->
+            val active = if (Diag.isActive(file)) " · DEVAM EDİYOR" else ""
+            "${file.name} · ${file.length() / 1024} KB$active"
+        }.toTypedArray()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Tanılama geçmişi")
+            .setItems(labels) { _, which -> showDiagnosticFile(files[which]) }
+            .setNegativeButton("Kapat", null)
+            .show()
+    }
+
+    private fun showDiagnosticFile(file: File) {
+        val content = Diag.read(file)
+        val scroll = android.widget.ScrollView(this)
+        val text = android.widget.TextView(this).apply {
+            setTextIsSelectable(true)
+            setPadding(32, 24, 32, 24)
+            textSize = 12f
+            this.text = content.ifEmpty { "Kayıt boş veya okunamadı." }
+        }
+        scroll.addView(text)
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(file.name)
+            .setView(scroll)
+            .setPositiveButton("Tümünü kopyala") { _, _ ->
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText(file.name, content))
+                Toast.makeText(this, "Kayıt kopyalandı", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("Paylaş") { _, _ -> shareDiagnosticFile(file) }
+            .setNegativeButton("Sil") { _, _ ->
+                if (Diag.delete(file)) Toast.makeText(this, "Kayıt silindi", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this, "Aktif kayıt silinemez", Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
+
+    private fun shareDiagnosticFile(file: File) {
+        runCatching {
+            val uri = FileProvider.getUriForFile(this, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "PocketCompanion ${file.name}")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "Tanılama kaydını paylaş"))
+        }.onFailure {
+            Toast.makeText(this, "Paylaşım hatası: ${it.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onPromptSaved(template: String) {
         promptTemplate = Persona.normalize(template)
         prefs.edit().apply {
@@ -902,6 +960,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             else -> "Photo · $text"
         }
         beginExchange(label)
+        Diag.beginExchange(label)
         Diag.log("SEND source=$source image=${image != null} chars=${text.length}")
         client?.sendText(text, image, source = source)
     }
@@ -1016,12 +1075,14 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         showStatus(null)
         setCaptionsVisible(false)
         Diag.log("live mode stopped")
+        Diag.endExchange("live mode stopped")
     }
 
     private fun startLiveListening() {
         // Never listen to the microphone while the avatar is still speaking.
         if (!liveMode || mic != null || responding || !speech.isIdle) return
         val recognizer = asr ?: return
+        Diag.beginExchange("live microphone")
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) {
             stopLiveMode()
@@ -1052,6 +1113,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         mic = null
         recognizer.cancel()
         Diag.log("MIC session lost; liveMode=$liveMode")
+        Diag.endExchange("microphone session lost")
 
         if (liveMode) {
             liveMicFailures++
@@ -1089,6 +1151,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 if (!liveMode) return@runOnUiThread
                 if (text.trim().length < 2) {
                     Diag.log("live ASR ignored: too short: $text")
+                    Diag.endExchange("empty/short recognition")
                     showStatus("Listening")
                     ui.postDelayed({ startLiveListening() }, 350)
                 } else {
@@ -1168,6 +1231,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private fun onSpeechDrained() {
         if (responding || mic != null) return
         Diag.log("speech drained")
+        Diag.endExchange("speech drained")
         if (liveMode) {
             ui.removeCallbacks(fadeCaptions)
             ui.postDelayed({ startLiveListening() }, 350)

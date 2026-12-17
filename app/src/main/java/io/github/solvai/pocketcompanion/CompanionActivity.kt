@@ -1062,6 +1062,10 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     private fun stopLiveMode() {
+        val caller = Thread.currentThread().stackTrace
+            .filter { it.className.contains("CompanionActivity") }
+            .joinToString(" <- ") { "${it.methodName}:${it.lineNumber}" }
+        Diag.log("STOP LIVE CALLED: liveMode=$liveMode micPresent=${mic != null} responding=$responding caller=$caller")
         pendingLiveStart = false
         liveMode = false
         mic?.let { recorder ->

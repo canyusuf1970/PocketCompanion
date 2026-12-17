@@ -1054,9 +1054,9 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         pendingLiveStart = false
         liveMicFailures = 0
         liveMode = true
-        binding.btnLive.text = "STOP"
+        binding.btnLive.text = "DUR"
         binding.btnLive.contentDescription = "Stop live conversation"
-        binding.btnLive.setBackgroundResource(R.drawable.bg_action_recording)
+        binding.btnLive.setBackgroundResource(R.drawable.bg_live_action_recording)
         startLiveListening()
         Toast.makeText(this, "Live conversation started", Toast.LENGTH_SHORT).show()
     }
@@ -1069,9 +1069,9 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             recorder.stop()
         }
         asr?.cancel()
-        binding.btnLive.text = "LIVE"
+        binding.btnLive.text = "KONUŞ"
         binding.btnLive.contentDescription = "Start live conversation"
-        binding.btnLive.setBackgroundResource(R.drawable.bg_action)
+        binding.btnLive.setBackgroundResource(R.drawable.bg_live_action)
         showStatus(null)
         setCaptionsVisible(false)
         Diag.log("live mode stopped")

@@ -1142,7 +1142,9 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             recorder.stop()
             recorder.takeRawPcm16()?.let { saveRawMicWav(it) }
         }
-        asr?.cancel()
+        // Flush queued microphone audio through SEDA before closing the manual live session.
+        // This preserves the final transcript in diagnostics instead of discarding it via cancel().
+        asr?.finish()
         binding.btnLive.text = "KONUŞ"
         binding.btnLive.contentDescription = "Start live conversation"
         binding.btnLive.setBackgroundResource(R.drawable.bg_live_action)

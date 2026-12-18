@@ -1176,13 +1176,11 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         }
     }
 
-    private fun startLiveListening() {
-        // Never listen to the microphone while the avatar is still speaking.
-        if (!liveMode || responding || !speech.isIdle) {
-            Diag.log(
-                "LIVE LISTENING SKIP: liveMode=${liveMode} micPresent=${mic != null} " +
-                    "responding=${responding} speechIdle=${speech.isIdle}"
-            )
+    private fun startLiveListening(preserveUi: Boolean = false) {
+        // Keep ASR sessions available during playback. Audio is forwarded during
+        // assistant speech only when native echo cancellation is active.
+        if (!liveMode) {
+            Diag.log("LIVE LISTENING SKIP: liveMode=false")
             return
         }
         val recognizer = asr ?: run {
@@ -1196,10 +1194,12 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             stopLiveMode()
             return
         }
-        binding.tvUser.text = ""
-        binding.tvUser.visibility = View.GONE
-        setCaptionsVisible(true)
-        showStatus("Listening")
+        if (!preserveUi) {
+            binding.tvUser.text = ""
+            binding.tvUser.visibility = View.GONE
+            setCaptionsVisible(true)
+            showStatus("Listening")
+        }
         // Keep AudioRecord alive for the whole LIVE conversation. Only the ASR
         // stream is recreated at each endpoint / assistant turn.
         recognizer.start(this, autoEndpoint = true)
@@ -1223,12 +1223,15 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             this,
             StreamingAsr.SAMPLE_RATE,
             { samples ->
-                // Keep capture alive while the assistant speaks, but never feed its voice to ASR.
+                // During playback, only forward audio if the device's native AEC is active.
+                // This prevents the avatar speaker from immediately triggering its own ASR.
                 val chunk = micCallbackChunks.incrementAndGet()
                 val active = liveMode
                 val assistantBusy = responding
                 val speechIdle = speech.isIdle
-                if (active && !assistantBusy && speechIdle) {
+                val echoSafe = mic?.echoCancellationEnabled == true
+                val shouldForward = active && ((!assistantBusy && speechIdle) || echoSafe)
+                if (shouldForward) {
                     micForwardedChunks.incrementAndGet()
                     micForwardedSamples.addAndGet(samples.size.toLong())
                     recognizer.accept(samples)
@@ -1308,6 +1311,8 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                     liveMicFailures = 0
                     Diag.log("live user said: $text")
                     sendMessage(text, "live_asr")
+                    // Open the next ASR turn immediately; the microphone never stops.
+                    startLiveListening(preserveUi = true)
                 }
                 return@runOnUiThread
             }

@@ -25,6 +25,10 @@ class MicRecorder(
     private var rawCount = 0
 
     @Volatile
+    var echoCancellationEnabled: Boolean = false
+        private set
+
+    @Volatile
     private var running = false
     @Volatile
     private var stopRequested = false
@@ -102,7 +106,8 @@ class MicRecorder(
                         echoCanceler = AcousticEchoCanceler.create(record.audioSessionId)
                         if (echoCanceler != null) {
                             echoCanceler.enabled = true
-                            Diag.log("MIC AEC: created=true enabled=${echoCanceler.enabled} hasControl=${echoCanceler.hasControl}")
+                            echoCancellationEnabled = echoCanceler.enabled
+                            Diag.log("MIC AEC: created=true enabled=${echoCancellationEnabled} hasControl=${echoCanceler.hasControl}")
                         } else Diag.log("MIC AEC: create returned null")
                     } else Diag.log("MIC AEC: unavailable")
                 } catch (e: Exception) {
@@ -177,6 +182,7 @@ class MicRecorder(
             } finally {
                 val unexpected = started[0] && !stopRequested
                 running = false
+                echoCancellationEnabled = false
                 startup.countDown()
                 try {
                     if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) {

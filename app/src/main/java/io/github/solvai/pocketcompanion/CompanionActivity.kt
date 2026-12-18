@@ -1170,9 +1170,10 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         Diag.log("live mode stopped")
         val recognizer = asr
         if (recognizer != null) {
-            recognizer.finish()
+            recognizer.finish { Diag.endExchange("live mode stopped") }
+        } else {
+            Diag.endExchange("live mode stopped")
         }
-        Diag.endExchange("live mode stopped")
     }
 
     private fun startLiveListening(preserveUi: Boolean = false) {

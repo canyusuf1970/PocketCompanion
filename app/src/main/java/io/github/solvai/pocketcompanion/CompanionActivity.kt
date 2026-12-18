@@ -1394,9 +1394,10 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         Diag.log("speech drained")
         Diag.endExchange("speech drained")
         if (liveMode) {
+            // A fresh ASR session is already armed as soon as the previous
+            // utterance is finalized. Do not replace it when TTS playback ends.
             ui.removeCallbacks(fadeCaptions)
-            Diag.log("LIVE LISTENING RESTART scheduled in 350ms")
-            startLiveListening()
+            Diag.log("LIVE LISTENING READY: persistent mic and ASR session remain active")
             return
         }
         showStatus(null)

@@ -1228,7 +1228,10 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 val active = liveMode
                 val assistantBusy = responding
                 val speechIdle = speech.isIdle
-                val shouldForward = active && !assistantBusy && speechIdle
+                val aecActive = mic?.echoCancellationEnabled == true
+                // Allow barge-in only when Android's native echo canceller is actually active.
+                // Without AEC, keep half-duplex gating to avoid feeding avatar playback back to ASR.
+                val shouldForward = active && (aecActive || (!assistantBusy && speechIdle))
                 if (shouldForward) {
                     micForwardedChunks.incrementAndGet()
                     micForwardedSamples.addAndGet(samples.size.toLong())
@@ -1245,7 +1248,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                             "notLive=${micDroppedNotLive.get()} " +
                             "responding=${micDroppedResponding.get()} " +
                             "speechBusy=${micDroppedSpeechBusy.get()} " +
-                            "live=$active respondingNow=$assistantBusy speechIdle=$speechIdle",
+                            "live=$active respondingNow=$assistantBusy speechIdle=$speechIdle aec=$aecActive",
                     )
                 }
             },

@@ -50,6 +50,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 
 class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsSheet.Listener, StreamingAsr.Listener {
@@ -65,6 +66,12 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private var liveMode = false
     private var pendingLiveStart = false
     private var liveMicFailures = 0
+    private val micCallbackChunks = AtomicLong(0)
+    private val micForwardedChunks = AtomicLong(0)
+    private val micForwardedSamples = AtomicLong(0)
+    private val micDroppedNotLive = AtomicLong(0)
+    private val micDroppedResponding = AtomicLong(0)
+    private val micDroppedSpeechBusy = AtomicLong(0)
     private val player = LipSyncPlayer { duix }
     private lateinit var speech: SpeechQueue
     private lateinit var settings: SettingsSheet
@@ -1122,6 +1129,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         if (!ready || asr == null || client == null) return
         pendingLiveStart = false
         liveMicFailures = 0
+        resetMicFlowCounters()
         liveMode = true
         binding.btnLive.text = "DUR"
         binding.btnLive.contentDescription = "Stop live conversation"
@@ -1140,6 +1148,14 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         mic?.let { recorder ->
             mic = null
             recorder.stop()
+            Diag.log(
+                "MIC FLOW FINAL: callbacks=${micCallbackChunks.get()} " +
+                    "forwardedChunks=${micForwardedChunks.get()} " +
+                    "forwardedSamples=${micForwardedSamples.get()} " +
+                    "droppedNotLive=${micDroppedNotLive.get()} " +
+                    "droppedResponding=${micDroppedResponding.get()} " +
+                    "droppedSpeechBusy=${micDroppedSpeechBusy.get()}",
+            )
             recorder.takeRawPcm16()?.let { saveRawMicWav(it) }
         }
         // Flush queued microphone audio through SEDA before closing the manual live session.
@@ -1185,6 +1201,15 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         Diag.log("live listening requested; persistentMic=" + (mic != null))
     }
 
+    private fun resetMicFlowCounters() {
+        micCallbackChunks.set(0)
+        micForwardedChunks.set(0)
+        micForwardedSamples.set(0)
+        micDroppedNotLive.set(0)
+        micDroppedResponding.set(0)
+        micDroppedSpeechBusy.set(0)
+    }
+
     private fun startMicCapture(recognizer: StreamingAsr) {
         val captureRaw = captureNextMicRawAudio
         captureNextMicRawAudio = false
@@ -1193,7 +1218,29 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             StreamingAsr.SAMPLE_RATE,
             { samples ->
                 // Keep capture alive while the assistant speaks, but never feed its voice to ASR.
-                if (liveMode && !responding && speech.isIdle) recognizer.accept(samples)
+                val chunk = micCallbackChunks.incrementAndGet()
+                val active = liveMode
+                val assistantBusy = responding
+                val speechIdle = speech.isIdle
+                if (active && !assistantBusy && speechIdle) {
+                    micForwardedChunks.incrementAndGet()
+                    micForwardedSamples.addAndGet(samples.size.toLong())
+                    recognizer.accept(samples)
+                } else {
+                    if (!active) micDroppedNotLive.incrementAndGet()
+                    if (assistantBusy) micDroppedResponding.incrementAndGet()
+                    if (!speechIdle) micDroppedSpeechBusy.incrementAndGet()
+                }
+                if (chunk == 1L || chunk % 20L == 0L) {
+                    Diag.log(
+                        "MIC FLOW: callbacks=$chunk forwarded=${micForwardedChunks.get()} " +
+                            "forwardedSamples=${micForwardedSamples.get()} " +
+                            "notLive=${micDroppedNotLive.get()} " +
+                            "responding=${micDroppedResponding.get()} " +
+                            "speechBusy=${micDroppedSpeechBusy.get()} " +
+                            "live=$active respondingNow=$assistantBusy speechIdle=$speechIdle",
+                    )
+                }
             },
             captureRawAudio = captureRaw
         )

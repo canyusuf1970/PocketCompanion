@@ -50,6 +50,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 
 class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsSheet.Listener, StreamingAsr.Listener {
@@ -65,6 +66,12 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private var liveMode = false
     private var pendingLiveStart = false
     private var liveMicFailures = 0
+    private val micCallbackChunks = AtomicLong(0)
+    private val micForwardedChunks = AtomicLong(0)
+    private val micForwardedSamples = AtomicLong(0)
+    private val micDroppedNotLive = AtomicLong(0)
+    private val micDroppedResponding = AtomicLong(0)
+    private val micDroppedSpeechBusy = AtomicLong(0)
     private val player = LipSyncPlayer { duix }
     private lateinit var speech: SpeechQueue
     private lateinit var settings: SettingsSheet
@@ -611,13 +618,18 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     override fun onShareDiagnostics() {
-        val file = Diag.file()
-        if (file == null || !file.exists() || file.length() == 0L) {
+        val files = Diag.files().sortedBy { it.lastModified() }
+        if (files.isEmpty()) {
             Toast.makeText(this, "Henüz tanılama kaydı bulunamadı", Toast.LENGTH_LONG).show()
             return
         }
 
         runCatching {
+            // Export every startup and conversation log in chronological order.
+            // Previously Diag.file() selected only one file, hiding other exchanges.
+            val combined = files.joinToString("\n\n") { file ->
+                "========== ${file.name} ==========\n" + Diag.read(file)
+            }
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, "pocketdiag-${System.currentTimeMillis()}.log")
                 put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
@@ -635,7 +647,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
             try {
                 contentResolver.openOutputStream(uri)?.use { output ->
-                    file.inputStream().use { input -> input.copyTo(output) }
+                    output.write(combined.toByteArray(Charsets.UTF_8))
                 } ?: error("Kayıt dosyası açılamadı")
 
                 val completed = ContentValues().apply {
@@ -649,19 +661,14 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
             Toast.makeText(
                 this,
-                "Tanılama kaydı İndirilenler/PocketCompanion klasörüne kaydedildi",
+                "${files.size} tanılama dosyası birleştirildi ve İndirilenler/PocketCompanion klasörüne kaydedildi",
                 Toast.LENGTH_LONG
             ).show()
 
-            val shareUri = FileProvider.getUriForFile(
-                this,
-                "${BuildConfig.APPLICATION_ID}.fileprovider",
-                file
-            )
             val share = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_STREAM, shareUri)
-                putExtra(Intent.EXTRA_SUBJECT, "PocketCompanion tanılama kaydı")
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "PocketCompanion tüm tanılama kayıtları")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(Intent.createChooser(share, "Tanılama kaydını paylaş"))
@@ -1122,6 +1129,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         if (!ready || asr == null || client == null) return
         pendingLiveStart = false
         liveMicFailures = 0
+        resetMicFlowCounters()
         liveMode = true
         binding.btnLive.text = "DUR"
         binding.btnLive.contentDescription = "Stop live conversation"
@@ -1136,28 +1144,43 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             .joinToString(" <- ") { "${it.methodName}:${it.lineNumber}" }
         Diag.log("STOP LIVE CALLED: liveMode=$liveMode micPresent=${mic != null} responding=$responding caller=$caller")
         pendingLiveStart = false
-        liveMode = false
+        // Keep LIVE active until AudioRecord has stopped and its final callback has been delivered.
         mic?.let { recorder ->
             mic = null
             recorder.stop()
+            Diag.log(
+                "MIC FLOW FINAL: callbacks=${micCallbackChunks.get()} " +
+                    "forwardedChunks=${micForwardedChunks.get()} " +
+                    "forwardedSamples=${micForwardedSamples.get()} " +
+                    "droppedNotLive=${micDroppedNotLive.get()} " +
+                    "droppedResponding=${micDroppedResponding.get()} " +
+                    "droppedSpeechBusy=${micDroppedSpeechBusy.get()}",
+            )
+            recorder.takeRawPcm16()?.let { saveRawMicWav(it) }
         }
-        asr?.cancel()
+        // The final mic callback has now completed; prevent any later audio from entering ASR.
+        liveMode = false
+        // Flush queued microphone audio through SEDA before closing this exchange.
+        // finish() is asynchronous, so close the diagnostic file only after its final logs land.
         binding.btnLive.text = "KONUŞ"
         binding.btnLive.contentDescription = "Start live conversation"
         binding.btnLive.setBackgroundResource(R.drawable.bg_live_action)
         showStatus(null)
         setCaptionsVisible(false)
         Diag.log("live mode stopped")
-        Diag.endExchange("live mode stopped")
+        val recognizer = asr
+        if (recognizer != null) {
+            recognizer.finish { Diag.endExchange("live mode stopped") }
+        } else {
+            Diag.endExchange("live mode stopped")
+        }
     }
 
-    private fun startLiveListening() {
-        // Never listen to the microphone while the avatar is still speaking.
-        if (!liveMode || mic != null || responding || !speech.isIdle) {
-            Diag.log(
-                "LIVE LISTENING SKIP: liveMode=${liveMode} micPresent=${mic != null} " +
-                    "responding=${responding} speechIdle=${speech.isIdle}"
-            )
+    private fun startLiveListening(preserveUi: Boolean = false) {
+        // Keep ASR sessions available during playback. Audio is forwarded during
+        // assistant speech only when native echo cancellation is active.
+        if (!liveMode) {
+            Diag.log("LIVE LISTENING SKIP: liveMode=false")
             return
         }
         val recognizer = asr ?: run {
@@ -1171,21 +1194,63 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             stopLiveMode()
             return
         }
-        binding.tvUser.text = ""
-        binding.tvUser.visibility = View.GONE
-        setCaptionsVisible(true)
-        showStatus("Listening")
+        if (!preserveUi) {
+            binding.tvUser.text = ""
+            binding.tvUser.visibility = View.GONE
+            setCaptionsVisible(true)
+            showStatus("Listening")
+        }
+        // Keep AudioRecord alive for the whole LIVE conversation. Only the ASR
+        // stream is recreated at each endpoint / assistant turn.
         recognizer.start(this, autoEndpoint = true)
-        startMicCapture(recognizer)
-        Diag.log("live listening requested")
+        if (mic == null) startMicCapture(recognizer)
+        Diag.log("live listening requested; persistentMic=" + (mic != null))
+    }
+
+    private fun resetMicFlowCounters() {
+        micCallbackChunks.set(0)
+        micForwardedChunks.set(0)
+        micForwardedSamples.set(0)
+        micDroppedNotLive.set(0)
+        micDroppedResponding.set(0)
+        micDroppedSpeechBusy.set(0)
     }
 
     private fun startMicCapture(recognizer: StreamingAsr) {
         val captureRaw = captureNextMicRawAudio
         captureNextMicRawAudio = false
         val recorder = MicRecorder(
+            this,
             StreamingAsr.SAMPLE_RATE,
-            { recognizer.accept(it) },
+            { samples ->
+                // During playback, only forward audio if the device's native AEC is active.
+                // This prevents the avatar speaker from immediately triggering its own ASR.
+                val chunk = micCallbackChunks.incrementAndGet()
+                val active = liveMode
+                val assistantBusy = responding
+                val speechIdle = speech.isIdle
+                val echoSafe = mic?.echoCancellationEnabled == true
+                val shouldForward = active && ((!assistantBusy && speechIdle) || echoSafe)
+                if (shouldForward) {
+                    micForwardedChunks.incrementAndGet()
+                    micForwardedSamples.addAndGet(samples.size.toLong())
+                    recognizer.accept(samples)
+                } else {
+                    if (!active) micDroppedNotLive.incrementAndGet()
+                    if (assistantBusy) micDroppedResponding.incrementAndGet()
+                    if (!speechIdle) micDroppedSpeechBusy.incrementAndGet()
+                }
+                if (chunk == 1L || chunk % 20L == 0L) {
+                    Diag.log(
+                        "MIC FLOW: callbacks=$chunk forwarded=${micForwardedChunks.get()} " +
+                            "forwardedSamples=${micForwardedSamples.get()} " +
+                            "notLive=${micDroppedNotLive.get()} " +
+                            "responding=${micDroppedResponding.get()} " +
+                            "speechBusy=${micDroppedSpeechBusy.get()} " +
+                            "live=$active respondingNow=$assistantBusy speechIdle=$speechIdle",
+                    )
+                }
+            },
             captureRawAudio = captureRaw
         )
         mic = recorder
@@ -1235,20 +1300,19 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         runOnUiThread {
             Diag.log("ASR CALLBACK: liveMode=${liveMode} micPresent=${mic != null} chars=${text.length}")
             if (liveMode) {
-                val recorder = mic
-                mic = null
-                recorder?.stop()
-                recorder?.takeRawPcm16()?.let { saveRawMicWav(it) }
+                // Endpoint closes only the ASR stream. AudioRecord stays open.
                 if (!liveMode) return@runOnUiThread
                 if (text.trim().length < 2) {
                     Diag.log("live ASR ignored: too short: $text")
                     Diag.endExchange("empty/short recognition")
                     showStatus("Listening")
-                    ui.postDelayed({ startLiveListening() }, 350)
+                    startLiveListening()
                 } else {
                     liveMicFailures = 0
                     Diag.log("live user said: $text")
                     sendMessage(text, "live_asr")
+                    // Open the next ASR turn immediately; the microphone never stops.
+                    startLiveListening(preserveUi = true)
                 }
                 return@runOnUiThread
             }
@@ -1320,7 +1384,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     private fun onSpeechDrained() {
-        if (responding || mic != null) {
+        if (responding) {
             Diag.log(
                 "SPEECH DRAINED SKIP: responding=${responding} micPresent=${mic != null} " +
                     "liveMode=${liveMode} speechIdle=${speech.isIdle}"
@@ -1330,9 +1394,10 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         Diag.log("speech drained")
         Diag.endExchange("speech drained")
         if (liveMode) {
+            // A fresh ASR session is already armed as soon as the previous
+            // utterance is finalized. Do not replace it when TTS playback ends.
             ui.removeCallbacks(fadeCaptions)
-            Diag.log("LIVE LISTENING RESTART scheduled in 350ms")
-            ui.postDelayed({ startLiveListening() }, 350)
+            Diag.log("LIVE LISTENING READY: persistent mic and ASR session remain active")
             return
         }
         showStatus(null)

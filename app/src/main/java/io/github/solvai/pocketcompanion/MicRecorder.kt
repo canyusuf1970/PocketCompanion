@@ -5,6 +5,8 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
 import java.nio.ByteBuffer
@@ -85,6 +87,8 @@ class MicRecorder(
         }
 
         val worker = Thread {
+            var echoCanceler: AcousticEchoCanceler? = null
+            var noiseSuppressor: NoiseSuppressor? = null
             try {
                 record.startRecording()
                 if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
@@ -93,6 +97,28 @@ class MicRecorder(
                 started[0] = true
                 Diag.log("MIC started: source=VOICE_RECOGNITION rate=$rate state=${record.recordingState} session=${record.audioSessionId}")
                 logRecordingConfiguration(record, "started")
+                try {
+                    if (AcousticEchoCanceler.isAvailable()) {
+                        echoCanceler = AcousticEchoCanceler.create(record.audioSessionId)
+                        if (echoCanceler != null) {
+                            echoCanceler.enabled = true
+                            Diag.log("MIC AEC: created=true enabled=${echoCanceler.enabled} hasControl=${echoCanceler.hasControl}")
+                        } else Diag.log("MIC AEC: create returned null")
+                    } else Diag.log("MIC AEC: unavailable")
+                } catch (e: Exception) {
+                    Diag.log("MIC AEC: setup failed: ${e.message}")
+                }
+                try {
+                    if (NoiseSuppressor.isAvailable()) {
+                        noiseSuppressor = NoiseSuppressor.create(record.audioSessionId)
+                        if (noiseSuppressor != null) {
+                            noiseSuppressor.enabled = true
+                            Diag.log("MIC NS: created=true enabled=${noiseSuppressor.enabled} hasControl=${noiseSuppressor.hasControl}")
+                        } else Diag.log("MIC NS: create returned null")
+                    } else Diag.log("MIC NS: unavailable")
+                } catch (e: Exception) {
+                    Diag.log("MIC NS: setup failed: ${e.message}")
+                }
                 startup.countDown()
 
                 val buffer = ShortArray(rate / 10)
@@ -135,7 +161,11 @@ class MicRecorder(
                     meterSamples += read
                     if (meterSamples >= rate) {
                         val rms = kotlin.math.sqrt(meterSquares / meterSamples)
-                        Diag.log("MIC LEVEL: peak=%.4f rms=%.4f".format(meterPeak, rms))
+                        val rmsDbfs = 20.0 * kotlin.math.log10(rms.coerceAtLeast(1e-7))
+                        val peakDbfs = 20.0 * kotlin.math.log10(meterPeak.coerceAtLeast(1e-7))
+                        Diag.log("MIC LEVEL: peak=%.4f (%.1f dBFS) rms=%.4f (%.1f dBFS)".format(
+                            meterPeak, peakDbfs, rms, rmsDbfs,
+                        ))
                         meterSamples = 0
                         meterSquares = 0.0
                         meterPeak = 0.0
@@ -154,6 +184,13 @@ class MicRecorder(
                     }
                 } catch (e: Exception) {
                     Diag.log("MIC stop error: ${e.message}")
+                }
+                try {
+                    echoCanceler?.release()
+                    noiseSuppressor?.release()
+                    Diag.log("MIC AUDIO EFFECTS: released")
+                } catch (e: Exception) {
+                    Diag.log("MIC AUDIO EFFECTS: release failed: ${e.message}")
                 }
                 if (callbackRegistered) {
                     try {

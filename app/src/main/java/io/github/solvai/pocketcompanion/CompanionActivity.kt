@@ -959,6 +959,12 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                                     ASR_THREADS,
                                 )
                                 Diag.log("WAV GREEDY RESULT: ${greedy.ifBlank { "(boş)" }}")
+                                val beamNoLm = GreedyWavDiagnostic.recognizeBeamNoLm(
+                                    File(getExternalFilesDir(null), "asr/$ASR_NAME"),
+                                    samples,
+                                    ASR_THREADS,
+                                )
+                                Diag.log("WAV BEAM NO-LM RESULT: ${beamNoLm.ifBlank { "(boş)" }}")
                                 runOnUiThread {
                                     Toast.makeText(
                                         this@CompanionActivity,

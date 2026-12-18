@@ -184,14 +184,22 @@ class StreamingAsr(dir: File, threads: Int) {
         }
     }
 
-    fun finish() {
-        val state = activeSession ?: return
+    fun finish(onFinished: (() -> Unit)? = null) {
+        val state = activeSession
+        if (state == null) {
+            onFinished?.invoke()
+            return
+        }
         val requestedAt = System.nanoTime()
 
         worker.execute {
-            if (activeSession !== state) return@execute
-            val current = stream ?: return@execute
-            finishSession(state, current, live = false, requestedAt = requestedAt)
+            if (activeSession === state) {
+                val current = stream
+                if (current != null) {
+                    finishSession(state, current, live = false, requestedAt = requestedAt)
+                }
+            }
+            onFinished?.invoke()
         }
     }
 

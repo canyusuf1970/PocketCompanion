@@ -9,11 +9,22 @@ import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import java.io.File
 
 /**
- * One-shot control test for SEDA's acoustic model without either language-model rescoring
- * or beam search. The caller must run this off the main thread.
+ * Controlled WAV diagnostics using the same SEDA acoustic model:
+ * greedy without LM, and beam search without LM.
  */
 object GreedyWavDiagnostic {
-    fun recognize(dir: File, samples: FloatArray, threads: Int): String {
+    fun recognize(dir: File, samples: FloatArray, threads: Int): String =
+        run(dir, samples, threads, "greedy_search")
+
+    fun recognizeBeamNoLm(dir: File, samples: FloatArray, threads: Int): String =
+        run(dir, samples, threads, "modified_beam_search")
+
+    private fun run(
+        dir: File,
+        samples: FloatArray,
+        threads: Int,
+        decodingMethod: String,
+    ): String {
         require(samples.isNotEmpty()) { "Ses örneği boş." }
         val recognizer = OnlineRecognizer(
             config = OnlineRecognizerConfig(
@@ -31,7 +42,7 @@ object GreedyWavDiagnostic {
                     numThreads = threads,
                     modelType = "zipformer2",
                 ),
-                decodingMethod = "greedy_search",
+                decodingMethod = decodingMethod,
                 maxActivePaths = 4,
                 enableEndpoint = false,
             ),

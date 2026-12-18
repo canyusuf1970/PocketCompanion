@@ -950,6 +950,33 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                                 Toast.LENGTH_LONG
                             ).show()
                         }
+                        Thread {
+                            runCatching {
+                                Diag.log("WAV GREEDY TEST START samples=${samples.size}")
+                                val greedy = GreedyWavDiagnostic.recognize(
+                                    File(getExternalFilesDir(null), "asr/$ASR_NAME"),
+                                    samples,
+                                    ASR_THREADS,
+                                )
+                                Diag.log("WAV GREEDY RESULT: ${greedy.ifBlank { "(boş)" }}")
+                                runOnUiThread {
+                                    Toast.makeText(
+                                        this@CompanionActivity,
+                                        "SEDA karşılaştırma (LM kapalı): ${greedy.ifBlank { "(boş)" }}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }.onFailure { error ->
+                                Diag.log("WAV GREEDY TEST ERROR: ${error.stackTraceToString()}")
+                                runOnUiThread {
+                                    Toast.makeText(
+                                        this@CompanionActivity,
+                                        "Greedy test hatası: ${error.message}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        }.start()
                     }
                 }
 

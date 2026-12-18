@@ -959,6 +959,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                                     ASR_THREADS,
                                 )
                                 Diag.log("WAV GREEDY RESULT: ${greedy.ifBlank { "(boş)" }}")
+                                Diag.log("WAV BEAM TEST CALL BEGIN")
                                 val beamNoLm = GreedyWavDiagnostic.recognizeBeamNoLm(
                                     File(getExternalFilesDir(null), "asr/$ASR_NAME"),
                                     samples,
@@ -966,11 +967,15 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                                 )
                                 Diag.log("WAV BEAM NO-LM RESULT: ${beamNoLm.ifBlank { "(boş)" }}")
                                 runOnUiThread {
-                                    Toast.makeText(
-                                        this@CompanionActivity,
-                                        "SEDA karşılaştırma (LM kapalı): ${greedy.ifBlank { "(boş)" }}",
-                                        Toast.LENGTH_LONG
-                                    ).show()
+                                    androidx.appcompat.app.AlertDialog.Builder(this@CompanionActivity)
+                                        .setTitle("WAV karşılaştırma sonuçları")
+                                        .setMessage(
+                                            "SEDA: ${text.ifBlank { "(boş)" }}\n" +
+                                                "Greedy: ${greedy.ifBlank { "(boş)" }}\n" +
+                                                "Beam (LM kapalı): ${beamNoLm.ifBlank { "(boş)" }}"
+                                        )
+                                        .setPositiveButton("Tamam", null)
+                                        .show()
                                 }
                             }.onFailure { error ->
                                 Diag.log("WAV GREEDY TEST ERROR: ${error.stackTraceToString()}")

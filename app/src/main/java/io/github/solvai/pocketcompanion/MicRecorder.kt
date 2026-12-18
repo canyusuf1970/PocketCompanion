@@ -1,8 +1,11 @@
 package io.github.solvai.pocketcompanion
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -11,6 +14,7 @@ import java.util.concurrent.TimeUnit
 
 /** Keeps a mono AudioRecord session alive and hands audio to the consumer in 100 ms float chunks. */
 class MicRecorder(
+    private val context: Context,
     private val rate: Int,
     private val onSamples: (FloatArray) -> Unit,
     private val captureRawAudio: Boolean = false
@@ -65,6 +69,21 @@ class MicRecorder(
         val startup = CountDownLatch(1)
         val started = booleanArrayOf(false)
 
+        // Android reports when the system reroutes or silences this capture session.
+        val recordingCallback = object : AudioManager.AudioRecordingCallback() {
+            override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>) {
+                logRecordingConfiguration(record, "callback")
+            }
+        }
+        var callbackRegistered = false
+        try {
+            record.registerAudioRecordingCallback(context.mainExecutor, recordingCallback)
+            callbackRegistered = true
+            Diag.log("MIC recording callback registered")
+        } catch (e: Exception) {
+            Diag.log("MIC recording callback unavailable: ${e.message}")
+        }
+
         val worker = Thread {
             try {
                 record.startRecording()
@@ -72,7 +91,8 @@ class MicRecorder(
                     throw IllegalStateException("AudioRecord did not enter recording state")
                 }
                 started[0] = true
-                Diag.log("MIC started: source=VOICE_RECOGNITION rate=$rate state=${record.recordingState}")
+                Diag.log("MIC started: source=VOICE_RECOGNITION rate=$rate state=${record.recordingState} session=${record.audioSessionId}")
+                logRecordingConfiguration(record, "started")
                 startup.countDown()
 
                 val buffer = ShortArray(rate / 10)
@@ -83,7 +103,17 @@ class MicRecorder(
                 while (running) {
                     val read = record.read(buffer, 0, buffer.size)
                     if (read < 0) {
-                        if (running) throw IllegalStateException("AudioRecord.read returned $read")
+                        if (running) {
+                            val reason = when (read) {
+                                AudioRecord.ERROR -> "ERROR"
+                                AudioRecord.ERROR_BAD_VALUE -> "ERROR_BAD_VALUE"
+                                AudioRecord.ERROR_INVALID_OPERATION -> "ERROR_INVALID_OPERATION"
+                                AudioRecord.ERROR_DEAD_OBJECT -> "ERROR_DEAD_OBJECT"
+                                else -> "UNKNOWN"
+                            }
+                            Diag.log("MIC READ FAILURE: code=$read reason=$reason recordingState=${record.recordingState}")
+                            throw IllegalStateException("AudioRecord.read returned $read ($reason)")
+                        }
                         break
                     }
                     if (read == 0) continue
@@ -125,6 +155,14 @@ class MicRecorder(
                 } catch (e: Exception) {
                     Diag.log("MIC stop error: ${e.message}")
                 }
+                if (callbackRegistered) {
+                    try {
+                        record.unregisterAudioRecordingCallback(recordingCallback)
+                        Diag.log("MIC recording callback unregistered")
+                    } catch (e: Exception) {
+                        Diag.log("MIC callback unregister error: ${e.message}")
+                    }
+                }
                 record.release()
                 if (activeRecord === record) activeRecord = null
                 Diag.log("MIC released: samples=$recorded unexpected=$unexpected")
@@ -149,6 +187,25 @@ class MicRecorder(
             return false
         }
         return true
+    }
+
+    private fun logRecordingConfiguration(record: AudioRecord, source: String) {
+        try {
+            val config = record.activeRecordingConfiguration
+            if (config == null) {
+                Diag.log("MIC CONFIG $source: no active recording configuration")
+                return
+            }
+            val device = config.audioDevice
+            val format = config.clientFormat
+            Diag.log(
+                "MIC CONFIG $source: silenced=${config.isClientSilenced} " +
+                    "device=${device?.productName ?: "unknown"} type=${device?.type} " +
+                    "rate=${format.sampleRate} channels=${format.channelCount} encoding=${format.encoding}"
+            )
+        } catch (e: Exception) {
+            Diag.log("MIC CONFIG $source: query failed: ${e.message}")
+        }
     }
 
     /** Stops recording and returns how many seconds were captured. */

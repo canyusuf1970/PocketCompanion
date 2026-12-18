@@ -1144,7 +1144,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             .joinToString(" <- ") { "${it.methodName}:${it.lineNumber}" }
         Diag.log("STOP LIVE CALLED: liveMode=$liveMode micPresent=${mic != null} responding=$responding caller=$caller")
         pendingLiveStart = false
-        liveMode = false
+        // Keep LIVE active until AudioRecord has stopped and its final callback has been delivered.
         mic?.let { recorder ->
             mic = null
             recorder.stop()
@@ -1158,6 +1158,8 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             )
             recorder.takeRawPcm16()?.let { saveRawMicWav(it) }
         }
+        // The final mic callback has now completed; prevent any later audio from entering ASR.
+        liveMode = false
         // Flush queued microphone audio through SEDA before closing this exchange.
         // finish() is asynchronous, so close the diagnostic file only after its final logs land.
         binding.btnLive.text = "KONUŞ"

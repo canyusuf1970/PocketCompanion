@@ -3,6 +3,7 @@ package io.github.solvai.pocketcompanion
 import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.audiofx.AcousticEchoCanceler
 import android.media.MediaRecorder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -24,6 +25,9 @@ class MicRecorder(
     private var stopRequested = false
     @Volatile
     private var activeRecord: AudioRecord? = null
+    @Volatile
+    var echoCancellationEnabled: Boolean = false
+        private set
     private var thread: Thread? = null
     @Volatile
     private var recorded = 0L
@@ -57,6 +61,18 @@ class MicRecorder(
             record.release()
             return false
         }
+
+        val echoCanceler = if (AcousticEchoCanceler.isAvailable()) {
+            runCatching {
+                AcousticEchoCanceler.create(record.audioSessionId)?.also { effect ->
+                    effect.enabled = true
+                }
+            }.onFailure { Diag.log("MIC AEC create error: ${it.message}") }.getOrNull()
+        } else {
+            null
+        }
+        echoCancellationEnabled = runCatching { echoCanceler?.enabled == true }.getOrDefault(false)
+        Diag.log("MIC AEC: available=${AcousticEchoCanceler.isAvailable()} enabled=$echoCancellationEnabled")
 
         recorded = 0
         stopRequested = false
@@ -125,6 +141,8 @@ class MicRecorder(
                 } catch (e: Exception) {
                     Diag.log("MIC stop error: ${e.message}")
                 }
+                runCatching { echoCanceler?.release() }
+                echoCancellationEnabled = false
                 record.release()
                 if (activeRecord === record) activeRecord = null
                 Diag.log("MIC released: samples=$recorded unexpected=$unexpected")

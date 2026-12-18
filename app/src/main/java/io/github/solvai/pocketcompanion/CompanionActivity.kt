@@ -1187,6 +1187,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         val captureRaw = captureNextMicRawAudio
         captureNextMicRawAudio = false
         val recorder = MicRecorder(
+            this,
             StreamingAsr.SAMPLE_RATE,
             { samples ->
                 // Keep capture alive while the assistant speaks, but never feed its voice to ASR.

@@ -33,6 +33,7 @@ class SettingsSheet(
         fun isDownloaded(option: AvatarOption): Boolean
         fun onPromptSaved(template: String)
         fun onCaptureRawMic()
+        fun onTestRawWav()
         fun onModelDiagnostics()
         fun onShareDiagnostics()
         fun onShowDiagnosticsHistory()
@@ -110,6 +111,7 @@ Diag.log("SETTINGS state setup=${binding.setupPanel.visibility} sheet=${binding.
         content.addView(sectionLabel("Tanılama"))
         content.addView(diagnosticButton())
         content.addView(rawMicCaptureButton())
+        content.addView(testRawWavButton())
         content.addView(historyDiagnosticsButton())
         content.addView(shareDiagnosticsButton())
         content.addView(sectionLabel("Companion"))
@@ -137,6 +139,22 @@ Diag.log("SETTINGS state setup=${binding.setupPanel.visibility} sheet=${binding.
         ).apply { topMargin = dp(8); bottomMargin = dp(8) }
         setOnClickListener { listener.onCaptureRawMic() }
     }
+
+    private fun testRawWavButton() = TextView(context).apply {
+        text = "Kayıtlı WAV dosyasını SEDA ile test et"
+        textSize = 14f
+        gravity = Gravity.CENTER
+        background = drawable(R.drawable.bg_chip)
+        setTextColor(ContextCompat.getColor(context, R.color.paper))
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        isClickable = true
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8); bottomMargin = dp(8) }
+        setOnClickListener { listener.onTestRawWav() }
+    }
+
 
     private fun historyDiagnosticsButton() = TextView(context).apply {
         text = "Tanılama geçmişini aç"

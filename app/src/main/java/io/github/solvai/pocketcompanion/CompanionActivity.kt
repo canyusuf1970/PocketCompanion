@@ -69,6 +69,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private lateinit var speech: SpeechQueue
     private lateinit var settings: SettingsSheet
     private var captureNextMicRawAudio = false
+    private val REQUEST_WAV_ASR = 3
     private lateinit var prefs: SharedPreferences
     private lateinit var avatar: AvatarOption
     private lateinit var voiceChoice: VoiceOption
@@ -685,6 +686,27 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         Diag.log("RAW MIC capture armed: next microphone session, max 8 seconds")
     }
 
+    override fun onTestRawWav() {
+        if (liveMode || mic != null) {
+            Toast.makeText(this, "Önce canlı dinlemeyi durdur.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (asr == null) {
+            Toast.makeText(this, "SEDA henüz hazır değil.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val picker = Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = "audio/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+        }
+        @Suppress("DEPRECATION")
+        startActivityForResult(
+            Intent.createChooser(picker, "WAV kaydını seç"),
+            REQUEST_WAV_ASR
+        )
+    }
+
+
     private fun saveRawMicWav(pcm: ByteArray) {
         if (pcm.isEmpty()) return
         runCatching {
@@ -890,6 +912,141 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         binding.btnSettings.animate().alpha(1f).setDuration(350).start()
     }
 
+
+    private fun testSelectedWav(uri: Uri) {
+        if (liveMode || mic != null) {
+            Toast.makeText(this, "Canlı mikrofon açıkken WAV testi yapılamaz.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val recognizer = asr
+        if (recognizer == null) {
+            Toast.makeText(this, "SEDA tanıyıcısı hazır değil.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        Thread {
+            try {
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalArgumentException("Dosya okunamadı.")
+                require(bytes.size <= 10 * 1024 * 1024) {
+                    "WAV dosyası 10 MB sınırını aşıyor."
+                }
+
+                val samples = readTestWav(bytes)
+                Diag.log("WAV ASR TEST START samples=${samples.size} seconds=${samples.size / 16000.0}")
+
+                val testListener = object : StreamingAsr.Listener {
+                    override fun onHeardSoFar(text: String) {
+                        if (text.isNotBlank()) Diag.log("WAV ASR PARTIAL: $text")
+                    }
+
+                    override fun onHeard(text: String) {
+                        Diag.log("WAV ASR RESULT: ${text.ifBlank { "(boş)" }}")
+                        runOnUiThread {
+                            Toast.makeText(
+                                this@CompanionActivity,
+                                "WAV SEDA sonucu: ${text.ifBlank { "(boş)" }}",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+
+                // Canlı mikrofonda kullanılan mevcut SEDA nesnesi.
+                recognizer.start(testListener, autoEndpoint = false)
+
+                var offset = 0
+                while (offset < samples.size) {
+                    val end = minOf(offset + 1600, samples.size)
+                    recognizer.accept(samples.copyOfRange(offset, end))
+                    offset = end
+                }
+                recognizer.finish()
+
+                Diag.log("WAV ASR TEST QUEUED chunks=${(samples.size + 1599) / 1600}")
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        "WAV SEDA'ya gönderildi; sonuç bekleniyor.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } catch (e: Exception) {
+                Diag.log("WAV ASR TEST ERROR: ${e.stackTraceToString()}")
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        "WAV test hatası: ${e.message ?: "Bilinmeyen hata"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun readTestWav(bytes: ByteArray): FloatArray {
+        fun tag(offset: Int) = String(bytes, offset, 4, Charsets.US_ASCII)
+        fun u16(offset: Int): Int =
+            (bytes[offset].toInt() and 0xff) or
+            ((bytes[offset + 1].toInt() and 0xff) shl 8)
+        fun u32(offset: Int): Long =
+            (bytes[offset].toLong() and 0xff) or
+            ((bytes[offset + 1].toLong() and 0xff) shl 8) or
+            ((bytes[offset + 2].toLong() and 0xff) shl 16) or
+            ((bytes[offset + 3].toLong() and 0xff) shl 24)
+
+        require(bytes.size >= 44 && tag(0) == "RIFF" && tag(8) == "WAVE") {
+            "Dosya geçerli bir RIFF/WAVE değil."
+        }
+
+        var format = -1
+        var channels = -1
+        var sampleRate = -1L
+        var bits = -1
+        var dataOffset = -1
+        var dataSize = -1
+
+        var pos = 12
+        while (pos + 8 <= bytes.size) {
+            val id = tag(pos)
+            val size = u32(pos + 4)
+            val start = pos + 8
+            require(size <= (bytes.size - start).toLong()) {
+                "WAV parçası dosya sınırını aşıyor."
+            }
+
+            if (id == "fmt ") {
+                require(size >= 16) { "WAV format bilgisi eksik." }
+                format = u16(start)
+                channels = u16(start + 2)
+                sampleRate = u32(start + 4)
+                bits = u16(start + 14)
+            } else if (id == "data") {
+                dataOffset = start
+                dataSize = size.toInt()
+            }
+
+            if (dataOffset >= 0 && format >= 0) break
+            val next = start.toLong() + size + (size and 1L)
+            require(next <= bytes.size.toLong()) { "WAV parça konumu geçersiz." }
+            pos = next.toInt()
+        }
+
+        require(format == 1 && channels == 1 && sampleRate == 16000L && bits == 16) {
+            "Beklenen biçim PCM16, mono, 16 kHz. Bulunan: format=$format kanal=$channels hız=$sampleRate bit=$bits"
+        }
+        require(dataOffset >= 0 && dataSize > 0 && dataSize % 2 == 0) {
+            "WAV ses verisi bulunamadı veya geçersiz."
+        }
+
+        return FloatArray(dataSize / 2) { i ->
+            val p = dataOffset + i * 2
+            val value = (bytes[p].toInt() and 0xff) or (bytes[p + 1].toInt() shl 8)
+            value.toShort().toInt() / 32768.0f
+        }
+    }
+
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (settings.isOpen) settings.hide() else super.onBackPressed()
@@ -1049,6 +1206,10 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
+        if (requestCode == REQUEST_WAV_ASR) {
+            if (resultCode == RESULT_OK && uri != null) testSelectedWav(uri)
+            return
+        }
         if (requestCode != REQUEST_IMAGE || resultCode != RESULT_OK || uri == null) return
         Thread {
             try {

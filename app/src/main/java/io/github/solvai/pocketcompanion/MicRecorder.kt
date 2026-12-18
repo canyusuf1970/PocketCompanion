@@ -158,6 +158,22 @@ class MicRecorder(
                         }
                     }
                     val samples = FloatArray(read) { buffer[it] / 32768f }
+                    var chunkSquares = 0.0
+                    var chunkPeak = 0.0
+                    for (sample in samples) {
+                        val level = kotlin.math.abs(sample.toDouble())
+                        if (level > chunkPeak) chunkPeak = level
+                        chunkSquares += sample.toDouble() * sample
+                    }
+                    val chunkRms = kotlin.math.sqrt(chunkSquares / read)
+                    val chunkRmsDbfs = 20.0 * kotlin.math.log10(chunkRms.coerceAtLeast(1e-7))
+                    val chunkPeakDbfs = 20.0 * kotlin.math.log10(chunkPeak.coerceAtLeast(1e-7))
+                    val chunkNumber = recorded / (rate / 10)
+                    if (chunkNumber % 5L == 0L) {
+                        Diag.log("MIC CHUNK LEVEL: n=$chunkNumber peak=%.4f (%.1f dBFS) rms=%.4f (%.1f dBFS)".format(
+                            chunkPeak, chunkPeakDbfs, chunkRms, chunkRmsDbfs,
+                        ))
+                    }
                     for (sample in samples) {
                         val level = kotlin.math.abs(sample.toDouble())
                         if (level > meterPeak) meterPeak = level

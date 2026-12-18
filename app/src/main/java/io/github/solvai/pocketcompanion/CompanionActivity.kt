@@ -618,13 +618,18 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     override fun onShareDiagnostics() {
-        val file = Diag.file()
-        if (file == null || !file.exists() || file.length() == 0L) {
+        val files = Diag.files().sortedBy { it.lastModified() }
+        if (files.isEmpty()) {
             Toast.makeText(this, "Henüz tanılama kaydı bulunamadı", Toast.LENGTH_LONG).show()
             return
         }
 
         runCatching {
+            // Export every startup and conversation log in chronological order.
+            // Previously Diag.file() selected only one file, hiding other exchanges.
+            val combined = files.joinToString("\n\n") { file ->
+                "========== ${file.name} ==========\n" + Diag.read(file)
+            }
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, "pocketdiag-${System.currentTimeMillis()}.log")
                 put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
@@ -642,7 +647,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
             try {
                 contentResolver.openOutputStream(uri)?.use { output ->
-                    file.inputStream().use { input -> input.copyTo(output) }
+                    output.write(combined.toByteArray(Charsets.UTF_8))
                 } ?: error("Kayıt dosyası açılamadı")
 
                 val completed = ContentValues().apply {
@@ -656,19 +661,14 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
             Toast.makeText(
                 this,
-                "Tanılama kaydı İndirilenler/PocketCompanion klasörüne kaydedildi",
+                "${files.size} tanılama dosyası birleştirildi ve İndirilenler/PocketCompanion klasörüne kaydedildi",
                 Toast.LENGTH_LONG
             ).show()
 
-            val shareUri = FileProvider.getUriForFile(
-                this,
-                "${BuildConfig.APPLICATION_ID}.fileprovider",
-                file
-            )
             val share = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_STREAM, shareUri)
-                putExtra(Intent.EXTRA_SUBJECT, "PocketCompanion tanılama kaydı")
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "PocketCompanion tüm tanılama kayıtları")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(Intent.createChooser(share, "Tanılama kaydını paylaş"))

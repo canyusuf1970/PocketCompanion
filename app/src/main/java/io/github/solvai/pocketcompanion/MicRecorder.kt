@@ -107,7 +107,7 @@ class MicRecorder(
                         if (echoCanceler != null) {
                             echoCanceler.enabled = true
                             echoCancellationEnabled = echoCanceler.enabled
-                            Diag.log("MIC AEC: created=true enabled=${echoCancellationEnabled} hasControl=${echoCanceler.hasControl}")
+                            Diag.log("MIC AEC: created=true enabled=${echoCancellationEnabled} hasControl=${echoCanceler.hasControl()}")
                         } else Diag.log("MIC AEC: create returned null")
                     } else Diag.log("MIC AEC: unavailable")
                 } catch (e: Exception) {
@@ -118,7 +118,7 @@ class MicRecorder(
                         noiseSuppressor = NoiseSuppressor.create(record.audioSessionId)
                         if (noiseSuppressor != null) {
                             noiseSuppressor.enabled = true
-                            Diag.log("MIC NS: created=true enabled=${noiseSuppressor.enabled} hasControl=${noiseSuppressor.hasControl}")
+                            Diag.log("MIC NS: created=true enabled=${noiseSuppressor.enabled} hasControl=${noiseSuppressor.hasControl()}")
                         } else Diag.log("MIC NS: create returned null")
                     } else Diag.log("MIC NS: unavailable")
                 } catch (e: Exception) {

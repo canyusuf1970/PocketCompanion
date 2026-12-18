@@ -4,7 +4,7 @@ name: PocketCompanion Android Release Build
 
 on:
   push:
-    branches: ["main", "offline-rebuild-2026-12"]
+    branches: ["main", "offline-rebuild-2026-12", "offline-mic-fix-2026-12"]
   workflow_dispatch:
 
 permissions:

@@ -1170,10 +1170,9 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         Diag.log("live mode stopped")
         val recognizer = asr
         if (recognizer != null) {
-            recognizer.finish { Diag.endExchange("live mode stopped") }
-        } else {
-            Diag.endExchange("live mode stopped")
+            recognizer.finish()
         }
+        Diag.endExchange("live mode stopped")
     }
 
     private fun startLiveListening(preserveUi: Boolean = false) {
@@ -1220,17 +1219,15 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         val captureRaw = captureNextMicRawAudio
         captureNextMicRawAudio = false
         val recorder = MicRecorder(
-            this,
-            StreamingAsr.SAMPLE_RATE,
-            { samples ->
+            rate = StreamingAsr.SAMPLE_RATE,
+            onSamples = { samples ->
                 // During playback, only forward audio if the device's native AEC is active.
                 // This prevents the avatar speaker from immediately triggering its own ASR.
                 val chunk = micCallbackChunks.incrementAndGet()
                 val active = liveMode
                 val assistantBusy = responding
                 val speechIdle = speech.isIdle
-                val echoSafe = mic?.echoCancellationEnabled == true
-                val shouldForward = active && ((!assistantBusy && speechIdle) || echoSafe)
+                val shouldForward = active && !assistantBusy && speechIdle
                 if (shouldForward) {
                     micForwardedChunks.incrementAndGet()
                     micForwardedSamples.addAndGet(samples.size.toLong())

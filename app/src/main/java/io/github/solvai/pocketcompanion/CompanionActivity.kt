@@ -934,42 +934,31 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             Toast.makeText(this, "Canlı mikrofon açıkken WAV testi yapılamaz.", Toast.LENGTH_LONG).show()
             return
         }
-
         val recognizer = asr
         if (recognizer == null) {
-            Toast.makeText(this, "SEDA tanıyıcısı hazır değil.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Türkçe Zipformer henüz hazır değil.", Toast.LENGTH_LONG).show()
             return
         }
-
         Thread {
             try {
                 val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IllegalArgumentException("Dosya okunamadı.")
-                require(bytes.size <= 10 * 1024 * 1024) {
-                    "WAV dosyası 10 MB sınırını aşıyor."
-                }
-
+                require(bytes.size <= 10 * 1024 * 1024) { "WAV dosyası 10 MB sınırını aşıyor." }
                 val samples = readTestWav(bytes)
-                Diag.log("WAV ASR TEST START samples=${samples.size} seconds=${samples.size / 16000.0}")
+                Diag.log("WAV ZIPFORMER TEST START samples=${samples.size} seconds=${samples.size / 16000.0}")
                 logWavAudioProfile(samples)
-
-                var balancedText = ""
-                val balancedDone = java.util.concurrent.CountDownLatch(1)
-
-                val testListener = object : StreamingAsr.Listener {
+                val done = java.util.concurrent.CountDownLatch(1)
+                var result = ""
+                recognizer.start(object : StreamingAsr.Listener {
                     override fun onHeardSoFar(text: String) {
-                        if (text.isNotBlank()) Diag.log("WAV ASR PARTIAL: $text")
+                        if (text.isNotBlank()) Diag.log("WAV ZIPFORMER PARTIAL: $text")
                     }
-
                     override fun onHeard(text: String) {
-                        balancedText = text
-                        Diag.log("WAV ASR BALANCED RESULT: ${text.ifBlank { "(boş)" }}")
-                        balancedDone.countDown()
+                        result = text
+                        Diag.log("WAV ZIPFORMER RESULT: ${text.ifBlank { "(boş)" }}")
+                        done.countDown()
                     }
-                }
-
-                // 1. Mevcut canlı SEDA
-                recognizer.start(testListener, autoEndpoint = false)
+                }, autoEndpoint = false)
                 var offset = 0
                 while (offset < samples.size) {
                     val end = minOf(offset + 1600, samples.size)
@@ -977,106 +966,20 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                     offset = end
                 }
                 recognizer.finish()
-
-                if (!balancedDone.await(90, java.util.concurrent.TimeUnit.SECONDS)) {
-                    throw IllegalStateException("Balanced SEDA sonucu 90 saniyede tamamlanmadı.")
+                if (!done.await(60, java.util.concurrent.TimeUnit.SECONDS)) {
+                    throw IllegalStateException("Zipformer sonucu 60 saniyede tamamlanmadı.")
                 }
-
-                val modelDir = File(getExternalFilesDir(null), "asr/$ASR_NAME")
-
-                // 2. Greedy kontrolü
-                val greedyOutcome = runCatching {
-                    Diag.log("WAV GREEDY TEST START")
-                    GreedyWavDiagnostic.recognize(modelDir, samples, ASR_THREADS)
-                }
-                val greedyText = greedyOutcome.getOrNull().orEmpty()
-                if (greedyOutcome.isSuccess) {
-                    Diag.log("WAV GREEDY RESULT: ${greedyText.ifBlank { "(boş)" }}")
-                } else {
-                    Diag.log("WAV GREEDY ERROR: ${greedyOutcome.exceptionOrNull()?.stackTraceToString()}")
-                }
-
-                // 3. LM kapalı Beam kontrolü
-                val beamOutcome = runCatching {
-                    Diag.log("WAV BEAM TEST CALL BEGIN")
-                    GreedyWavDiagnostic.recognizeBeamNoLm(modelDir, samples, ASR_THREADS)
-                }
-                val beamText = beamOutcome.getOrNull().orEmpty()
-                if (beamOutcome.isSuccess) {
-                    Diag.log("WAV BEAM NO-LM RESULT: ${beamText.ifBlank { "(boş)" }}")
-                } else {
-                    Diag.log("WAV BEAM NO-LM ERROR: ${beamOutcome.exceptionOrNull()?.stackTraceToString()}")
-                }
-
-                // 4. Final model + RNNLM ayrı tanıyıcı
-                val finalOutcome = runCatching {
-                    val finalFiles = listOf(
-                        "encoder.int8.onnx" to 70480095L,
-                        "decoder.onnx" to 2093081L,
-                        "joiner.int8.onnx" to 259417L
-                    )
-
-                    for ((name, expectedSize) in finalFiles) {
-                        val target = File(modelDir, "final/$name")
-                        target.parentFile?.mkdirs()
-
-                        if (target.exists() && target.length() != expectedSize) {
-                            target.delete()
-                        }
-
-                        if (!target.exists()) {
-                            Diag.log("WAV FINAL MODEL DOWNLOAD START: $name")
-                            download("Downloading SEDA final: $name", "$ASR_REPO/final/$name", target)
-                        }
-
-                        require(target.exists() && target.length() == expectedSize) {
-                            "Final model dosyası eksik veya boyutu hatalı: $name"
-                        }
-                        Diag.log("WAV FINAL MODEL READY: $name bytes=${target.length()}")
-                    }
-
-                    Diag.log("WAV FINALPASS TEST START")
-                    FinalWavDiagnostic.recognize(modelDir, samples, ASR_THREADS)
-                }
-
-                val finalText = finalOutcome.getOrNull().orEmpty()
-                if (finalOutcome.isSuccess) {
-                    Diag.log("WAV ASR FINALPASS RESULT: ${finalText.ifBlank { "(boş)" }}")
-                } else {
-                    Diag.log("WAV ASR FINALPASS ERROR: ${finalOutcome.exceptionOrNull()?.stackTraceToString()}")
-                }
-
-                Diag.log(
-                    "WAV ASR COMPARISON balanced='$balancedText' " +
-                        "greedy='$greedyText' beam='$beamText' final='$finalText'"
-                )
-
                 runOnUiThread {
                     androidx.appcompat.app.AlertDialog.Builder(this@CompanionActivity)
-                        .setTitle("SEDA WAV karşılaştırması")
-                        .setMessage(
-                            "Balanced: ${balancedText.ifBlank { "(boş)" }}\n\n" +
-                                "Greedy: " +
-                                (if (greedyOutcome.isSuccess) greedyText.ifBlank { "(boş)" }
-                                else "HATA: ${greedyOutcome.exceptionOrNull()?.message}") +
-                                "\n\nBeam (LM kapalı): " +
-                                (if (beamOutcome.isSuccess) beamText.ifBlank { "(boş)" }
-                                else "HATA: ${beamOutcome.exceptionOrNull()?.message}") +
-                                "\n\nFinalPass: " +
-                                (if (finalOutcome.isSuccess) finalText.ifBlank { "(boş)" }
-                                else "HATA: ${finalOutcome.exceptionOrNull()?.message}")
-                        )
+                        .setTitle("Türkçe Zipformer WAV testi")
+                        .setMessage(result.ifBlank { "(boş sonuç)" })
                         .setPositiveButton("Tamam", null)
                         .show()
                 }
             } catch (e: Exception) {
-                Diag.log("WAV ASR TEST ERROR: ${e.stackTraceToString()}")
+                Diag.log("WAV ZIPFORMER TEST ERROR: ${e.stackTraceToString()}")
                 runOnUiThread {
-                    Toast.makeText(
-                        this@CompanionActivity,
-                        "WAV test hatası: ${e.message ?: "Bilinmeyen hata"}",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    Toast.makeText(this@CompanionActivity, "WAV test hatası: ${e.message ?: "Bilinmeyen hata"}", Toast.LENGTH_LONG).show()
                 }
             }
         }.start()

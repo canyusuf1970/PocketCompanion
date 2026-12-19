@@ -4,7 +4,7 @@ name: PocketCompanion Android Release Build
 
 on:
   push:
-    branches: ["main", "offline-rebuild-2026-12"]
+    branches: ["main", "offline-rebuild-2026-12", "seda-balanced-lodr-2026-12"]
   workflow_dispatch:
 
 permissions:
@@ -34,7 +34,13 @@ jobs:
             "platforms;android-34" \
             "build-tools;34.0.0" \
             "ndk;25.1.8937393" \
+            "ndk;27.0.12077973" \
             "cmake;3.18.1"
+
+      - name: Build Sherpa with SEDA LODR support
+        run: |
+          chmod +x .github/scripts/build-sherpa-lodr.sh
+          .github/scripts/build-sherpa-lodr.sh
 
       - name: Prepare Gradle
         run: chmod +x gradlew

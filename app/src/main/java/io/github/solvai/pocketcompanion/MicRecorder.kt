@@ -59,7 +59,9 @@ class MicRecorder(
         }
 
         recorded = 0
+        rawCount = 0
         stopRequested = false
+        Diag.log("MIC START REQUEST: rate=$rate rawCapture=${rawCapture != null} minBuffer=$minBuffer")
         running = true
         activeRecord = record
         val startup = CountDownLatch(1)
@@ -72,13 +74,14 @@ class MicRecorder(
                     throw IllegalStateException("AudioRecord did not enter recording state")
                 }
                 started[0] = true
-                Diag.log("MIC started: source=VOICE_RECOGNITION rate=$rate state=${record.recordingState}")
+                Diag.log("MIC STARTED: source=VOICE_RECOGNITION rate=$rate state=${record.recordingState} rawCapture=${rawCapture != null}")
                 startup.countDown()
 
                 val buffer = ShortArray(rate / 10)
                 var meterSamples = 0
                 var meterSquares = 0.0
                 var meterPeak = 0.0
+                var lastHeartbeatSamples = 0L
 
                 while (running) {
                     val read = record.read(buffer, 0, buffer.size)
@@ -103,6 +106,10 @@ class MicRecorder(
                         meterSquares += sample.toDouble() * sample
                     }
                     meterSamples += read
+                    if (recorded - lastHeartbeatSamples >= rate) {
+                        lastHeartbeatSamples = recorded
+                        Diag.log("MIC READ HEARTBEAT: samples=$recorded seconds=" + (recorded.toDouble() / rate) + " rawSamples=$rawCount running=$running")
+                    }
                     if (meterSamples >= rate) {
                         val rms = kotlin.math.sqrt(meterSquares / meterSamples)
                         Diag.log("MIC LEVEL: peak=%.4f rms=%.4f".format(meterPeak, rms))
@@ -113,9 +120,10 @@ class MicRecorder(
                     onSamples(samples)
                 }
             } catch (e: Exception) {
-                Diag.log("MIC ERROR: recording exception: ${e.message}")
+                Diag.log("MIC READ/THREAD ERROR: ${e.stackTraceToString()}")
             } finally {
                 val unexpected = started[0] && !stopRequested
+                Diag.log("MIC THREAD EXIT: samples=$recorded seconds=" + (recorded.toDouble() / rate) + " stopRequested=$stopRequested unexpected=$unexpected rawSamples=$rawCount")
                 running = false
                 startup.countDown()
                 try {
@@ -127,7 +135,7 @@ class MicRecorder(
                 }
                 record.release()
                 if (activeRecord === record) activeRecord = null
-                Diag.log("MIC released: samples=$recorded unexpected=$unexpected")
+                Diag.log("MIC RELEASED: samples=$recorded seconds=" + (recorded.toDouble() / rate) + " unexpected=$unexpected")
                 if (unexpected) onUnexpectedStop?.invoke()
             }
         }.also {
@@ -153,6 +161,8 @@ class MicRecorder(
 
     /** Stops recording and returns how many seconds were captured. */
     fun stop(): Double {
+        val caller = Thread.currentThread().stackTrace.take(9).joinToString(" <- ") { it.className.substringAfterLast(".") + "." + it.methodName + ":" + it.lineNumber }
+        Diag.log("MIC STOP REQUEST: samples=$recorded seconds=" + (recorded.toDouble() / rate) + " running=$running stopRequested=$stopRequested threadAlive=${thread?.isAlive} recordState=${activeRecord?.recordingState} caller=$caller")
         stopRequested = true
         running = false
         try {
@@ -174,6 +184,7 @@ class MicRecorder(
             }
         }
         if (worker == null || !worker.isAlive) thread = null
+        Diag.log("MIC STOP COMPLETE: samples=$recorded seconds=" + (recorded.toDouble() / rate) + " rawSamples=$rawCount threadAlive=${worker?.isAlive}")
         return recorded.toDouble() / rate
     }
 
@@ -181,6 +192,7 @@ class MicRecorder(
     fun takeRawPcm16(): ByteArray? {
         val samples = rawCapture ?: return null
         val count = rawCount
+        Diag.log("MIC RAW TAKE: samples=$count bytes=${count * 2} recorded=$recorded")
         if (count <= 0) return null
         val bytes = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN)
         bytes.asShortBuffer().put(samples, 0, count)

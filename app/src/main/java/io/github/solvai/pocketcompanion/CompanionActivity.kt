@@ -935,26 +935,23 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 val samples = readTestWav(bytes)
                 Diag.log("WAV ASR TEST START samples=${samples.size} seconds=${samples.size / 16000.0}")
 
+                var balancedText = ""
+                val balancedDone = java.util.concurrent.CountDownLatch(1)
+
                 val testListener = object : StreamingAsr.Listener {
                     override fun onHeardSoFar(text: String) {
                         if (text.isNotBlank()) Diag.log("WAV ASR PARTIAL: $text")
                     }
 
                     override fun onHeard(text: String) {
-                        Diag.log("WAV ASR RESULT: ${text.ifBlank { "(boş)" }}")
-                        runOnUiThread {
-                            Toast.makeText(
-                                this@CompanionActivity,
-                                "WAV SEDA sonucu: ${text.ifBlank { "(boş)" }}",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
+                        balancedText = text
+                        Diag.log("WAV ASR BALANCED RESULT: ${text.ifBlank { "(boş)" }}")
+                        balancedDone.countDown()
                     }
                 }
 
-                // Canlı mikrofonda kullanılan mevcut SEDA nesnesi.
+                // Önce mevcut canlı SEDA'nın WAV sonucu tamamlanır.
                 recognizer.start(testListener, autoEndpoint = false)
-
                 var offset = 0
                 while (offset < samples.size) {
                     val end = minOf(offset + 1600, samples.size)
@@ -963,19 +960,59 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 }
                 recognizer.finish()
 
-                Diag.log("WAV ASR TEST QUEUED chunks=${(samples.size + 1599) / 1600}")
+                if (!balancedDone.await(90, java.util.concurrent.TimeUnit.SECONDS)) {
+                    throw IllegalStateException("Balanced SEDA sonucu 90 saniyede tamamlanmadı.")
+                }
+
+                // Final model ayrı klasöre indirilir; balanced dosyalarına dokunulmaz.
+                val modelDir = File(getExternalFilesDir(null), "asr/$ASR_NAME")
+                val finalFiles = listOf(
+                    "encoder.int8.onnx" to 70480095L,
+                    "decoder.onnx" to 2093081L,
+                    "joiner.int8.onnx" to 259417L
+                )
+
+                for ((name, expectedSize) in finalFiles) {
+                    val target = File(modelDir, "final/$name")
+                    target.parentFile?.mkdirs()
+
+                    if (target.exists() && target.length() != expectedSize) {
+                        target.delete()
+                    }
+
+                    if (!target.exists()) {
+                        Diag.log("WAV FINAL MODEL DOWNLOAD START: $name")
+                        download("Downloading SEDA final: $name", "$ASR_REPO/final/$name", target)
+                    }
+
+                    require(target.exists() && target.length() == expectedSize) {
+                        "Final model dosyası eksik veya boyutu hatalı: $name"
+                    }
+                    Diag.log("WAV FINAL MODEL READY: $name bytes=${target.length()}")
+                }
+
+                // İkinci tanıyıcı yalnızca bu WAV testi için açılır.
+                val finalText = FinalWavDiagnostic.recognize(
+                    modelDir,
+                    samples,
+                    ASR_THREADS
+                )
+
+                Diag.log("WAV ASR FINALPASS RESULT: ${finalText.ifBlank { "(boş)" }}")
+                Diag.log("WAV ASR COMPARISON balanced='$balancedText' final='$finalText'")
+
                 runOnUiThread {
                     Toast.makeText(
-                        this,
-                        "WAV SEDA'ya gönderildi; sonuç bekleniyor.",
-                        Toast.LENGTH_SHORT
+                        this@CompanionActivity,
+                        "WAV karşılaştırması tamamlandı. İki sonucu tanılama kaydında bulabilirsin.",
+                        Toast.LENGTH_LONG
                     ).show()
                 }
             } catch (e: Exception) {
                 Diag.log("WAV ASR TEST ERROR: ${e.stackTraceToString()}")
                 runOnUiThread {
                     Toast.makeText(
-                        this,
+                        this@CompanionActivity,
                         "WAV test hatası: ${e.message ?: "Bilinmeyen hata"}",
                         Toast.LENGTH_LONG
                     ).show()

@@ -4,6 +4,7 @@ import com.k2fsa.sherpa.onnx.EndpointConfig
 import com.k2fsa.sherpa.onnx.EndpointRule
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
+import com.k2fsa.sherpa.onnx.OnlineLMConfig
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OnlineStream
@@ -35,8 +36,13 @@ class StreamingAsr(dir: File, threads: Int) {
                 numThreads = threads,
                 modelType = "zipformer2",
             ),
-            // Keep the proven acoustic beam decoder independent of the incomplete
-            // RNNLM setup exposed by the bundled sherpa Kotlin API.
+            // SEDA v0.2 Balanced: neural LM plus LODR bigram FST.
+            lmConfig = OnlineLMConfig(
+                model = File(dir, LM).path,
+                scale = 0.6f,
+                lodrFst = File(dir, LM_LODR).path,
+                lodrScale = -0.5f,
+            ),
             decodingMethod = "modified_beam_search",
             maxActivePaths = 4,
             // Give the user room to pause mid-sentence; end live speech only after 3.5 s of silence.
@@ -296,7 +302,8 @@ class StreamingAsr(dir: File, threads: Int) {
         const val JOINER = "joiner.int8.onnx"
         const val TOKENS = "tokens.txt"
         const val LM = "lm/rnnlm.int8.onnx"
-        val FILES = listOf(ENCODER, DECODER, JOINER, TOKENS, LM)
+        const val LM_LODR = "lm/2gram.fst"
+        val FILES = listOf(ENCODER, DECODER, JOINER, TOKENS, LM, LM_LODR)
 
         fun tail(text: String, maxChars: Int = 90): String {
             if (text.length <= maxChars) return text

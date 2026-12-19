@@ -1756,9 +1756,9 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         const val SUPERTONIC_REPO = "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main"
         val SUPERTONIC_FILES = listOf("duration_predictor.int8.onnx", "text_encoder.int8.onnx", "vector_estimator.int8.onnx", "vocoder.int8.onnx", "tts.json", "unicode_indexer.bin", "voice.bin")
 
-        // SEDA v0.2 Turkish streaming ASR, balanced 1.28 s chunks with language-model rescoring.
-        const val ASR_NAME = "seda-v0.2-balanced"
-        const val ASR_REPO = "https://huggingface.co/atasoglu/seda-v0.2/resolve/main"
+        // Turkish Zipformer v1: compact int8 streaming ONNX export for edge devices.
+        const val ASR_NAME = "zipformer-asr-turkish-v1"
+        const val ASR_REPO = "https://huggingface.co/oayk/zipformer-asr-turkish-v1/resolve/main"
 
         const val FIRST_DOWNLOAD_GB = 5 // Includes Gemma, vision, SEDA, and Supertonic
     }

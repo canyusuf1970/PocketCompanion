@@ -36,8 +36,7 @@ class StreamingAsr(dir: File, threads: Int) {
                 modelType = "zipformer2",
             ),
             // The published edge export is an int8 streaming transducer; use beam decoding without an external LM.
-            decodingMethod = "modified_beam_search",
-            maxActivePaths = 4,
+            decodingMethod = "greedy_search",
             // End promptly after a natural short pause; avoid the long SEDA endpoint delay.
             endpointConfig = EndpointConfig(
                 rule1 = EndpointRule(false, 8.0f, 0.0f),
@@ -288,7 +287,7 @@ class StreamingAsr(dir: File, threads: Int) {
         const val SAMPLE_RATE = 16_000
         private const val FEATURE_DIM = 80
         private const val LEAD_PADDING_SECONDS = 0.5f
-        private const val TAIL_PADDING_SECONDS = 1.5f
+        private const val TAIL_PADDING_SECONDS = 0.8f
 
         const val MODEL_DIR = "streaming-640ms"
         const val ENCODER = "$MODEL_DIR/encoder.int8.onnx"

@@ -14,7 +14,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * On-device Turkish streaming speech recognition (SEDA v0.2, through sherpa-onnx).
+ * On-device Turkish streaming speech recognition (Zipformer Turkish v1, through sherpa-onnx).
  */
 class StreamingAsr(dir: File, threads: Int) {
 
@@ -36,19 +36,13 @@ class StreamingAsr(dir: File, threads: Int) {
                 numThreads = threads,
                 modelType = "zipformer2",
             ),
-            // SEDA v0.2 Balanced: neural LM plus LODR bigram FST.
-            lmConfig = OnlineLMConfig(
-                model = File(dir, LM).path,
-                scale = 0.6f,
-                lodrFst = File(dir, LM_LODR).path,
-                lodrScale = -0.5f,
-            ),
+            // The published edge export is an int8 streaming transducer; use beam decoding without an external LM.
             decodingMethod = "modified_beam_search",
             maxActivePaths = 4,
-            // Give the user room to pause mid-sentence; end live speech only after 3.5 s of silence.
+            // End promptly after a natural short pause; avoid the long SEDA endpoint delay.
             endpointConfig = EndpointConfig(
                 rule1 = EndpointRule(false, 8.0f, 0.0f),
-                rule2 = EndpointRule(true, 3.5f, 0.0f),
+                rule2 = EndpointRule(true, 0.8f, 0.0f),
                 rule3 = EndpointRule(false, 0.0f, 20.0f),
             ),
             enableEndpoint = true,
@@ -297,13 +291,12 @@ class StreamingAsr(dir: File, threads: Int) {
         private const val LEAD_PADDING_SECONDS = 0.5f
         private const val TAIL_PADDING_SECONDS = 1.5f
 
-        const val ENCODER = "encoder.int8.onnx"
-        const val DECODER = "decoder.onnx"
-        const val JOINER = "joiner.int8.onnx"
-        const val TOKENS = "tokens.txt"
-        const val LM = "lm/rnnlm.int8.onnx"
-        const val LM_LODR = "lm/2gram.fst"
-        val FILES = listOf(ENCODER, DECODER, JOINER, TOKENS, LM, LM_LODR)
+        const val MODEL_DIR = "streaming-640ms"
+        const val ENCODER = "$MODEL_DIR/encoder.int8.onnx"
+        const val DECODER = "$MODEL_DIR/decoder.int8.onnx"
+        const val JOINER = "$MODEL_DIR/joiner.int8.onnx"
+        const val TOKENS = "$MODEL_DIR/tokens.txt"
+        val FILES = listOf(ENCODER, DECODER, JOINER, TOKENS)
 
         fun tail(text: String, maxChars: Int = 90): String {
             if (text.length <= maxChars) return text

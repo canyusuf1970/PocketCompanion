@@ -38,6 +38,7 @@ jobs:
             "cmake;3.18.1"
 
       - name: Build Sherpa with SEDA LODR support
+        if: github.ref != 'refs/heads/turkish-zipformer-asr-2026-12'
         run: |
           chmod +x .github/scripts/build-sherpa-lodr.sh
           .github/scripts/build-sherpa-lodr.sh

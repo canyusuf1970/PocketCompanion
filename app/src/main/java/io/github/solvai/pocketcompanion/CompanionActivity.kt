@@ -65,6 +65,9 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private var liveMode = false
     private var pendingLiveStart = false
     private var liveMicFailures = 0
+    // Invalidates delayed restarts from an older live-mode session.
+    private var liveGeneration = 0L
+    private var pendingLiveRestart: Runnable? = null
     private val player = LipSyncPlayer { duix }
     private lateinit var speech: SpeechQueue
     private lateinit var settings: SettingsSheet
@@ -1334,6 +1337,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
 
     private fun startLiveMode() {
         if (!ready || asr == null || client == null) return
+        invalidateLiveRestarts("new live session")
         pendingLiveStart = false
         liveMicFailures = 0
         liveMode = true
@@ -1350,6 +1354,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             .joinToString(" <- ") { "${it.methodName}:${it.lineNumber}" }
         Diag.log("STOP LIVE CALLED: liveMode=$liveMode micPresent=${mic != null} responding=$responding caller=$caller")
         pendingLiveStart = false
+        invalidateLiveRestarts("live mode stopped")
         liveMode = false
         mic?.let { recorder ->
             mic = null
@@ -1365,6 +1370,36 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         setCaptionsVisible(false)
         Diag.log("live mode stopped")
         Diag.endExchange("live mode stopped")
+    }
+
+    /** Cancels delayed microphone restarts and makes already-posted callbacks stale. */
+    private fun invalidateLiveRestarts(reason: String) {
+        liveGeneration++
+        pendingLiveRestart?.let { ui.removeCallbacks(it) }
+        pendingLiveRestart = null
+        Diag.log("LIVE RESTART INVALIDATED generation=$liveGeneration reason=$reason")
+    }
+
+    /** Schedules exactly one restart, bound to the current live-mode generation. */
+    private fun scheduleLiveListeningRestart(delayMs: Long, reason: String) {
+        pendingLiveRestart?.let { ui.removeCallbacks(it) }
+        val generation = liveGeneration
+        lateinit var task: Runnable
+        task = Runnable {
+            if (pendingLiveRestart === task) pendingLiveRestart = null
+            if (!liveMode || generation != liveGeneration) {
+                Diag.log(
+                    "LIVE RESTART DROPPED generation=$generation current=$liveGeneration " +
+                        "liveMode=$liveMode reason=$reason"
+                )
+                return@Runnable
+            }
+            Diag.log("LIVE RESTART RUN generation=$generation reason=$reason")
+            startLiveListening()
+        }
+        pendingLiveRestart = task
+        Diag.log("LIVE RESTART SCHEDULED delayMs=$delayMs generation=$generation reason=$reason")
+        ui.postDelayed(task, delayMs)
     }
 
     private fun startLiveListening() {
@@ -1425,7 +1460,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             liveMicFailures++
             if (liveMicFailures <= 2) {
                 showStatus("Microphone restarting")
-                ui.postDelayed({ startLiveListening() }, 500)
+                scheduleLiveListeningRestart(500L, "unexpected microphone stop")
             } else {
                 stopLiveMode()
                 Toast.makeText(this, "Microphone stopped. Please try again.", Toast.LENGTH_LONG).show()
@@ -1461,7 +1496,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                     Diag.log("live ASR ignored: too short: $text")
                     Diag.endExchange("empty/short recognition")
                     showStatus("Listening")
-                    ui.postDelayed({ startLiveListening() }, 350)
+                    scheduleLiveListeningRestart(350L, "short ASR result")
                 } else {
                     liveMicFailures = 0
                     Diag.log("live user said: $text")
@@ -1549,7 +1584,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         if (liveMode) {
             ui.removeCallbacks(fadeCaptions)
             Diag.log("LIVE LISTENING RESTART scheduled in 350ms")
-            ui.postDelayed({ startLiveListening() }, 350)
+            scheduleLiveListeningRestart(350L, "assistant speech drained")
             return
         }
         showStatus(null)

@@ -42,11 +42,10 @@ class StreamingAsr(dir: File, threads: Int) {
             ),
             decodingMethod = "modified_beam_search",
             maxActivePaths = 4,
-            // Avoid ending on short stretches of silence before the user speaks.
-            // Once speech is detected, keep the shorter 1.2 s endpoint for natural turn-taking.
+            // Give the user room to pause mid-sentence; end live speech only after 3.5 s of silence.
             endpointConfig = EndpointConfig(
                 rule1 = EndpointRule(false, 8.0f, 0.0f),
-                rule2 = EndpointRule(true, 2.0f, 0.0f),
+                rule2 = EndpointRule(true, 3.5f, 0.0f),
                 rule3 = EndpointRule(false, 0.0f, 20.0f),
             ),
             enableEndpoint = true,
@@ -161,12 +160,11 @@ class StreamingAsr(dir: File, threads: Int) {
                 // The lock prevents a concurrent accept() from landing after it.
                 synchronized(state.queueLock) {
                     if (activeSession === state && !state.endpointRequested) {
+                        val endpointAudioSeconds = state.audioSamples.toDouble() / SAMPLE_RATE
                         Diag.log(
                             "ASR ENDPOINT DETECTED session=${state.id} " +
-                                "audio=%.2fs chunks=${state.processedChunks} " +
-                                "pending=${pendingAudioChunks.get()} partial='${textOf(current)}'".format(
-                                    state.audioSamples.toDouble() / SAMPLE_RATE,
-                                ),
+                                "audio=%.2fs chunks=${state.processedChunks} ".format(endpointAudioSeconds) +
+                                "pending=${pendingAudioChunks.get()} partial='${textOf(current)}'",
                         )
                         state.endpointRequested = true
                         worker.execute {

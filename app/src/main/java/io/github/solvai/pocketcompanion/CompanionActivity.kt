@@ -1066,6 +1066,58 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         }.start()
     }
 
+    /** Logs a compact signal-level profile to distinguish silence/quiet speech from decoder issues. */
+    private fun logWavAudioProfile(samples: FloatArray) {
+        if (samples.isEmpty()) {
+            Diag.log("WAV AUDIO PROFILE: empty audio")
+            return
+        }
+
+        val windowSamples = StreamingAsr.SAMPLE_RATE / 10 // 100 ms
+        val levels = ArrayList<String>()
+        var totalSquares = 0.0
+        var totalPeak = 0.0
+        var activeWindows = 0
+        var firstActiveMs = -1
+        var lastActiveMs = -1
+        var maxWindowRms = 0.0
+        var maxWindowPeak = 0.0
+
+        var offset = 0
+        while (offset < samples.size) {
+            val end = minOf(offset + windowSamples, samples.size)
+            var squares = 0.0
+            var peak = 0.0
+            for (i in offset until end) {
+                val value = samples[i].toDouble()
+                squares += value * value
+                peak = max(peak, kotlin.math.abs(value))
+            }
+            val rms = kotlin.math.sqrt(squares / (end - offset))
+            totalSquares += squares
+            totalPeak = max(totalPeak, peak)
+            maxWindowRms = max(maxWindowRms, rms)
+            maxWindowPeak = max(maxWindowPeak, peak)
+            if (rms >= 0.01) {
+                activeWindows++
+                if (firstActiveMs < 0) firstActiveMs = offset * 1000 / StreamingAsr.SAMPLE_RATE
+                lastActiveMs = (end - 1) * 1000 / StreamingAsr.SAMPLE_RATE
+            }
+            levels += "%.3f".format(java.util.Locale.US, rms)
+            offset = end
+        }
+
+        val durationMs = samples.size * 1000 / StreamingAsr.SAMPLE_RATE
+        val totalRms = kotlin.math.sqrt(totalSquares / samples.size)
+        Diag.log(
+            "WAV AUDIO PROFILE: durationMs=$durationMs totalRms=%.4f peak=%.4f " +
+                "active100ms=$activeWindows/${levels.size} firstActiveMs=$firstActiveMs " +
+                "lastActiveMs=$lastActiveMs maxWindowRms=%.4f maxWindowPeak=%.4f".format(
+                    java.util.Locale.US, totalRms, totalPeak, maxWindowRms, maxWindowPeak,
+                ),
+        )
+        Diag.log("WAV RMS 100ms: " + levels.joinToString(","))
+    }
     private fun readTestWav(bytes: ByteArray): FloatArray {
         fun tag(offset: Int) = String(bytes, offset, 4, Charsets.US_ASCII)
         fun u16(offset: Int): Int =

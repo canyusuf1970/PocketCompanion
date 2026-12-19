@@ -523,7 +523,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             }
             val asrStart = System.currentTimeMillis()
             asr = StreamingAsr(asrDir, ASR_THREADS)
-            Diag.log("SEDA live recognizer loaded in ${System.currentTimeMillis() - asrStart} ms")
+            Diag.log("Turkish Zipformer recognizer loaded in ${System.currentTimeMillis() - asrStart} ms")
 
             showSetup("Gathering her thoughts", -1)
             llama.awaitHealthy()
@@ -690,7 +690,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
             return
         }
         if (asr == null) {
-            Toast.makeText(this, "SEDA henüz hazır değil.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Türkçe ses tanıyıcı henüz hazır değil.", Toast.LENGTH_LONG).show()
             return
         }
         val picker = Intent(Intent.ACTION_GET_CONTENT).apply {
@@ -1636,7 +1636,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         const val MIN_RECOMMENDED_RAM = 7_000_000_000L
         const val CAPTION_LINGER_MS = 5_000L
         const val TTS_THREADS = 4 // measured best; 6 and 8 are slower on this 4+4 core CPU
-        const val ASR_THREADS = 1 // SEDA balanced is tuned for one CPU thread
+        const val ASR_THREADS = 1 // Turkish Zipformer int8 streaming runs efficiently on one CPU thread
         const val AVATAR_RELEASE_TIMEOUT_MS = 8_000L
         const val PREF_AVATAR = "avatar"
         const val PREF_VOICE = "voice"
@@ -1663,6 +1663,6 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         const val ASR_NAME = "zipformer-asr-turkish-v1"
         const val ASR_REPO = "https://huggingface.co/oayk/zipformer-asr-turkish-v1/resolve/main"
 
-        const val FIRST_DOWNLOAD_GB = 5 // Includes Gemma, vision, SEDA, and Supertonic
+        const val FIRST_DOWNLOAD_GB = 5 // Includes Gemma, vision, Turkish Zipformer, and Supertonic
     }
 }

@@ -3,7 +3,6 @@ package io.github.solvai.pocketcompanion
 import com.k2fsa.sherpa.onnx.EndpointConfig
 import com.k2fsa.sherpa.onnx.EndpointRule
 import com.k2fsa.sherpa.onnx.FeatureConfig
-import com.k2fsa.sherpa.onnx.OnlineLMConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
@@ -36,10 +35,8 @@ class StreamingAsr(dir: File, threads: Int) {
                 numThreads = threads,
                 modelType = "zipformer2",
             ),
-            lmConfig = OnlineLMConfig(
-                model = File(dir, LM).path,
-                scale = 0.6f,
-            ),
+            // Keep the proven acoustic beam decoder independent of the incomplete
+            // RNNLM setup exposed by the bundled sherpa Kotlin API.
             decodingMethod = "modified_beam_search",
             maxActivePaths = 4,
             // Give the user room to pause mid-sentence; end live speech only after 3.5 s of silence.

@@ -68,7 +68,8 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private val player = LipSyncPlayer { duix }
     private lateinit var speech: SpeechQueue
     private lateinit var settings: SettingsSheet
-    private var captureNextMicRawAudio = false
+    private val rawMicCapture = ByteArrayOutputStream()
+    private var rawMicCaptureActive = false
     private val REQUEST_WAV_ASR = 3
     private lateinit var prefs: SharedPreferences
     private lateinit var avatar: AvatarOption
@@ -677,13 +678,10 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     override fun onCaptureRawMic() {
-        captureNextMicRawAudio = true
-        Toast.makeText(
-            this,
-            "Hazır. Şimdi LIVE konuşmayı başlatıp bir cümle söyle.",
-            Toast.LENGTH_LONG
-        ).show()
-        Diag.log("RAW MIC capture armed: next microphone session, max 8 seconds")
+        rawMicCapture.reset()
+        rawMicCaptureActive = true
+        Toast.makeText(this, "Hazır. LIVE boyunca en fazla 8 saniye kayıt alınacak.", Toast.LENGTH_LONG).show()
+        Diag.log("RAW MIC capture armed: across LIVE sessions, max 8 seconds")
     }
 
     override fun onTestRawWav() {
@@ -706,6 +704,24 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         )
     }
 
+
+    private fun appendRawMicPcm(pcm: ByteArray) {
+        if (!rawMicCaptureActive || pcm.isEmpty()) return
+        val maxBytes = StreamingAsr.SAMPLE_RATE * 2 * 8
+        val remaining = maxBytes - rawMicCapture.size()
+        if (remaining > 0) rawMicCapture.write(pcm, 0, minOf(pcm.size, remaining))
+        Diag.log("RAW MIC ACCUMULATED: bytes=" + rawMicCapture.size())
+        if (rawMicCapture.size() >= maxBytes) flushRawMicCapture("8-second limit reached")
+    }
+
+    private fun flushRawMicCapture(reason: String) {
+        if (!rawMicCaptureActive) return
+        rawMicCaptureActive = false
+        val pcm = rawMicCapture.toByteArray()
+        rawMicCapture.reset()
+        Diag.log("RAW MIC FLUSH: reason=" + reason + " bytes=" + pcm.size)
+        if (pcm.isNotEmpty()) saveRawMicWav(pcm)
+    }
 
     private fun saveRawMicWav(pcm: ByteArray) {
         if (pcm.isEmpty()) return
@@ -1435,7 +1451,9 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
         mic?.let { recorder ->
             mic = null
             recorder.stop()
+            recorder.takeRawPcm16()?.let { appendRawMicPcm(it) }
         }
+        flushRawMicCapture("live mode stopped")
         asr?.cancel()
         binding.btnLive.text = "KONUŞ"
         binding.btnLive.contentDescription = "Start live conversation"
@@ -1476,8 +1494,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     }
 
     private fun startMicCapture(recognizer: StreamingAsr) {
-        val captureRaw = captureNextMicRawAudio
-        captureNextMicRawAudio = false
+        val captureRaw = rawMicCaptureActive
         val recorder = MicRecorder(
             StreamingAsr.SAMPLE_RATE,
             { recognizer.accept(it) },
@@ -1495,6 +1512,8 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
     private fun handleUnexpectedMicStop(recorder: MicRecorder, recognizer: StreamingAsr) {
         if (mic !== recorder) return
         mic = null
+        recorder.stop()
+        recorder.takeRawPcm16()?.let { appendRawMicPcm(it) }
         recognizer.cancel()
         Diag.log("MIC session lost; liveMode=$liveMode")
         Diag.endExchange("microphone session lost")
@@ -1533,7 +1552,7 @@ class CompanionActivity : AppCompatActivity(), ChatClient.Listener, SettingsShee
                 val recorder = mic
                 mic = null
                 recorder?.stop()
-                recorder?.takeRawPcm16()?.let { saveRawMicWav(it) }
+                recorder?.takeRawPcm16()?.let { appendRawMicPcm(it) }
                 if (!liveMode) return@runOnUiThread
                 if (text.trim().length < 2) {
                     Diag.log("live ASR ignored: too short: $text")
